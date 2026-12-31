@@ -54,128 +54,127 @@ class TestAsyncBatchNode(unittest.TestCase):
         results = shared_storage['chunk_results']
         self.assertEqual(results, [45, 145, 110])  # Sum of chunks [0-9], [10-19], [20-24]
         
-    # def test_async_map_reduce_sum(self):
-    #     """
-    #     Test a complete async map-reduce pipeline that sums a large array:
-    #     1. Map: Split array into chunks and sum each chunk asynchronously
-    #     2. Reduce: Sum all the chunk sums asynchronously
-    #     """
-    #     array = list(range(100))
-    #     expected_sum = sum(array)  # 4950
-        
-    #     shared_storage = {
-    #         'input_array': array
-    #     }
-        
-    #     # Create nodes
-    #     chunk_node = AsyncArrayChunkNode(chunk_size=10)
-    #     reduce_node = AsyncSumReduceNode()
-        
-    #     # Connect nodes
-    #     chunk_node - "processed" >> reduce_node
-        
-    #     # Create and run pipeline
-    #     pipeline = AsyncFlow(start=chunk_node)
-    #     asyncio.run(pipeline.run_async(shared_storage))
-        
-    #     self.assertEqual(shared_storage['total'], expected_sum)
-        
-    # def test_uneven_chunks(self):
-    #     """
-    #     Test that the async map-reduce works correctly with array lengths
-    #     that don't divide evenly by chunk_size
-    #     """
-    #     array = list(range(25))
-    #     expected_sum = sum(array)  # 300
-        
-    #     shared_storage = {
-    #         'input_array': array
-    #     }
-        
-    #     chunk_node = AsyncArrayChunkNode(chunk_size=10)
-    #     reduce_node = AsyncSumReduceNode()
-        
-    #     chunk_node - "processed" >> reduce_node
-    #     pipeline = AsyncFlow(start=chunk_node)
-    #     asyncio.run(pipeline.run_async(shared_storage))
-        
-    #     self.assertEqual(shared_storage['total'], expected_sum)
+    def test_async_map_reduce_sum(self):
+        """
+        Test a complete async map-reduce pipeline that sums a large array:
+        1. Map: Split array into chunks and sum each chunk asynchronously
+        2. Reduce: Sum all the chunk sums asynchronously
+        """
+        array = list(range(100))
+        expected_sum = sum(array)  # 4950
 
-    # def test_custom_chunk_size(self):
-    #     """
-    #     Test that the async map-reduce works with different chunk sizes
-    #     """
-    #     array = list(range(100))
-    #     expected_sum = sum(array)
-        
-    #     shared_storage = {
-    #         'input_array': array
-    #     }
-        
-    #     # Use chunk_size=15 instead of default 10
-    #     chunk_node = AsyncArrayChunkNode(chunk_size=15)
-    #     reduce_node = AsyncSumReduceNode()
-        
-    #     chunk_node - "processed" >> reduce_node
-    #     pipeline = AsyncFlow(start=chunk_node)
-    #     asyncio.run(pipeline.run_async(shared_storage))
-        
-    #     self.assertEqual(shared_storage['total'], expected_sum)
-        
-    # def test_single_element_chunks(self):
-    #     """
-    #     Test extreme case where chunk_size=1
-    #     """
-    #     array = list(range(5))
-    #     expected_sum = sum(array)
-        
-    #     shared_storage = {
-    #         'input_array': array
-    #     }
-        
-    #     chunk_node = AsyncArrayChunkNode(chunk_size=1)
-    #     reduce_node = AsyncSumReduceNode()
-        
-    #     chunk_node - "processed" >> reduce_node
-    #     pipeline = AsyncFlow(start=chunk_node)
-    #     asyncio.run(pipeline.run_async(shared_storage))
-        
-    #     self.assertEqual(shared_storage['total'], expected_sum)
+        shared_storage = {
+            'input_array': array
+        }
 
-    # def test_empty_array(self):
-    #     """
-    #     Test edge case of empty input array
-    #     """
-    #     shared_storage = {
-    #         'input_array': []
-    #     }
-        
-    #     chunk_node = AsyncArrayChunkNode(chunk_size=10)
-    #     reduce_node = AsyncSumReduceNode()
-        
-    #     chunk_node - "processed" >> reduce_node
-    #     pipeline = AsyncFlow(start=chunk_node)
-    #     asyncio.run(pipeline.run_async(shared_storage))
-        
-    #     self.assertEqual(shared_storage['total'], 0)
+        chunk_node = AsyncArrayChunkNode(chunk_size=10)
+        reduce_node = AsyncSumReduceNode()
 
-    # def test_error_handling(self):
-    #     """
-    #     Test error handling in async batch processing
-    #     """
-    #     class ErrorAsyncBatchNode(AsyncBatchNode):
-    #         async def exec_async(self, item):
-    #             if item == 2:
-    #                 raise ValueError("Error processing item 2")
-    #             return item
+        chunk_node - "processed" >> reduce_node
 
-    #     shared_storage = {
-    #         'input_array': [1, 2, 3]
-    #     }
-        
-    #     error_node = ErrorAsyncBatchNode()
-    #     with self.assertRaises(ValueError):
-    #         asyncio.run(error_node.run_async(shared_storage))
+        pipeline = AsyncFlow(start=chunk_node)
+        asyncio.run(pipeline.run_async(shared_storage))
+
+        self.assertEqual(shared_storage['total'], expected_sum)
+
+    def test_uneven_chunks(self):
+        """
+        Test that the async map-reduce works correctly with array lengths
+        that don't divide evenly by chunk_size
+        """
+        array = list(range(25))
+        expected_sum = sum(array)  # 300
+
+        shared_storage = {
+            'input_array': array
+        }
+
+        chunk_node = AsyncArrayChunkNode(chunk_size=10)
+        reduce_node = AsyncSumReduceNode()
+
+        chunk_node - "processed" >> reduce_node
+        pipeline = AsyncFlow(start=chunk_node)
+        asyncio.run(pipeline.run_async(shared_storage))
+
+        self.assertEqual(shared_storage['total'], expected_sum)
+
+    def test_custom_chunk_size(self):
+        """
+        Test that the async map-reduce works with different chunk sizes
+        """
+        array = list(range(100))
+        expected_sum = sum(array)
+
+        shared_storage = {
+            'input_array': array
+        }
+
+        chunk_node = AsyncArrayChunkNode(chunk_size=15)
+        reduce_node = AsyncSumReduceNode()
+
+        chunk_node - "processed" >> reduce_node
+        pipeline = AsyncFlow(start=chunk_node)
+        asyncio.run(pipeline.run_async(shared_storage))
+
+        self.assertEqual(shared_storage['total'], expected_sum)
+
+    def test_single_element_chunks(self):
+        """
+        Test extreme case where chunk_size=1
+        """
+        array = list(range(5))
+        expected_sum = sum(array)
+
+        shared_storage = {
+            'input_array': array
+        }
+
+        chunk_node = AsyncArrayChunkNode(chunk_size=1)
+        reduce_node = AsyncSumReduceNode()
+
+        chunk_node - "processed" >> reduce_node
+        pipeline = AsyncFlow(start=chunk_node)
+        asyncio.run(pipeline.run_async(shared_storage))
+
+        self.assertEqual(shared_storage['total'], expected_sum)
+
+    def test_empty_array(self):
+        """
+        Test edge case of empty input array
+        """
+        shared_storage = {
+            'input_array': []
+        }
+
+        chunk_node = AsyncArrayChunkNode(chunk_size=10)
+        reduce_node = AsyncSumReduceNode()
+
+        chunk_node - "processed" >> reduce_node
+        pipeline = AsyncFlow(start=chunk_node)
+        asyncio.run(pipeline.run_async(shared_storage))
+
+        self.assertEqual(shared_storage['total'], 0)
+
+    def test_error_handling(self):
+        """
+        Test error handling in async batch processing
+        """
+        class ErrorAsyncBatchNode(AsyncBatchNode):
+            async def prep_async(self, shared_storage):
+                return shared_storage['input_array']
+
+            async def exec_async(self, item):
+                if item == 2:
+                    raise ValueError("Error processing item 2")
+                return item
+
+        shared_storage = {
+            'input_array': [1, 2, 3]
+        }
+
+        error_node = ErrorAsyncBatchNode()
+        with self.assertRaises(ValueError):
+            asyncio.run(error_node.run_async(shared_storage))
 
 if __name__ == '__main__':
     unittest.main()
