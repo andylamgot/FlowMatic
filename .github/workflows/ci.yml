@@ -30,6 +30,33 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
 
+  dotnet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build and test
+        working-directory: dotnet
+        run: |
+          dotnet build Flowmatic.sln -c Release --nologo
+          dotnet test Flowmatic.sln -c Release --nologo --no-build
+          dotnet pack src/Flowmatic/Flowmatic.csproj -c Release --nologo
+          dotnet run --project examples/ConsoleHello -c Release --nologo
+      - name: Confirm library runtime dependencies
+        working-directory: dotnet
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          text = Path("src/Flowmatic/Flowmatic.csproj").read_text()
+          refs = [line for line in text.splitlines() if "PackageReference" in line]
+          unexpected = [line for line in refs if "System.Text.Json" not in line]
+          if unexpected:
+              raise SystemExit(f"unexpected runtime PackageReference: {unexpected}")
+          print("runtime PackageReference check passed")
+          PY
+
   docs:
     runs-on: ubuntu-latest
     steps:

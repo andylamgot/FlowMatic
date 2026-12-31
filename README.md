@@ -6,7 +6,7 @@ Production Kotlin runtime for action-based workflows, with a JSON compiler and a
 
 ## What it is
 
-A node reads a shared store, runs compute, writes results, and returns an action. A flow follows those actions until an edge ends. The same core runs on the JVM and compiles to JavaScript for Cloudflare Workers.
+A node reads a shared store, runs compute, writes results, and returns an action. A flow follows those actions until an edge ends. The same core runs on the JVM and compiles to JavaScript for Cloudflare Workers. A C# / .NET port lives in [`dotnet/`](dotnet/).
 
 ## Quick start
 
@@ -26,6 +26,16 @@ Flow(HelloNode()).run(shared)
 
 See [examples/](examples/) for branching, batch map-reduce, and JSON workflows.
 
+## C# / .NET
+
+```bash
+cd dotnet
+dotnet test Flowmatic.sln -c Release
+dotnet run --project examples/ConsoleHello -c Release
+```
+
+The library targets `netstandard2.1` and `net8.0`. Details: [C# / .NET](https://andylamgot.github.io/FlowMatic/csharp/).
+
 ## Cloudflare
 
 ```bash
@@ -43,6 +53,7 @@ The Worker exposes `GET /health` and `POST /v1/run`. Set `OPENAI_API_KEY` with W
 - [Core concepts](https://andylamgot.github.io/FlowMatic/core-concepts/)
 - [JSON workflow schema](https://andylamgot.github.io/FlowMatic/json-workflow/)
 - [Deploying on Cloudflare](https://andylamgot.github.io/FlowMatic/cloudflare/)
+- [C# / .NET](https://andylamgot.github.io/FlowMatic/csharp/)
 - [API reference](https://andylamgot.github.io/FlowMatic/api/)
 
 ## License
