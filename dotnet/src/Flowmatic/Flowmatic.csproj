@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.1;net8.0</TargetFrameworks>
+    <RootNamespace>Flowmatic</RootNamespace>
+    <AssemblyName>Flowmatic</AssemblyName>
+    <PackageId>Flowmatic</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Andy Lam</Authors>
+    <Company>Flowmatic</Company>
+    <Description>Minimal action-based workflow runtime for .NET, Unity, and ASP.NET. Nodes run prep, exec, and post; flows follow action-labelled edges.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/andylamgot/FlowMatic</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/andylamgot/FlowMatic</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>flowmatic;workflow;agents;unity;dotnet</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CA1848</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Flowmatic.Tests" />
+  </ItemGroup>
+</Project>
