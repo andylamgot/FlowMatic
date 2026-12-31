@@ -91,6 +91,14 @@ public final class SharedStore: Sendable {
         storage.withLock { $0 }
     }
 
+    public func withLock<T: Sendable>(
+        _ body: (inout [String: any Sendable]) throws -> T
+    ) rethrows -> T {
+        try storage.withLock { values in
+            try body(&values)
+        }
+    }
+
     public func int(_ key: String) -> Int? {
         self[key] as? Int
     }

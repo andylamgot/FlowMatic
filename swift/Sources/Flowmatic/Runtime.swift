@@ -16,17 +16,11 @@ final class RetrySlot: Sendable {
     }
 }
 
-final class RunContext: Sendable {
-    let limits: RunLimits
-    private let startedAt: ContinuousClock.Instant
+final class ParamsTable: Sendable {
     private let paramsByNode: Mutex<[ObjectIdentifier: Params]>
-    private let steps: Mutex<Int>
 
-    init(limits: RunLimits) {
-        self.limits = limits
-        self.startedAt = ContinuousClock.now
+    init() {
         self.paramsByNode = Mutex([:])
-        self.steps = Mutex(0)
     }
 
     func params(of node: Node) -> Params {
@@ -43,6 +37,18 @@ final class RunContext: Sendable {
 
     func setParams(_ node: Node, _ params: Params) {
         paramsByNode.withLock { $0[ObjectIdentifier(node)] = params.copy() }
+    }
+}
+
+final class RunContext: Sendable {
+    let limits: RunLimits
+    private let startedAt: ContinuousClock.Instant
+    private let steps: Mutex<Int>
+
+    init(limits: RunLimits) {
+        self.limits = limits
+        self.startedAt = ContinuousClock.now
+        self.steps = Mutex(0)
     }
 
     func recordStep() throws {
@@ -67,8 +73,11 @@ final class RunContext: Sendable {
 enum Runtime {
     @TaskLocal static var run: RunContext?
     @TaskLocal static var retry: RetrySlot?
+    @TaskLocal static var params: ParamsTable?
 
     static func currentRunOrNil() -> RunContext? { run }
+
+    static func currentParamsOrNil() -> ParamsTable? { params }
 
     static func currentRetry() -> Int {
         retry?.current ?? 0
@@ -94,6 +103,16 @@ enum Runtime {
         }
         return try await $retry.withValue(RetrySlot(0)) {
             try await body()
+        }
+    }
+
+    static func withFreshBatchContext<T: Sendable>(
+        _ body: @Sendable () async throws -> T
+    ) async rethrows -> T {
+        try await $params.withValue(ParamsTable()) {
+            try await $retry.withValue(RetrySlot(0)) {
+                try await body()
+            }
         }
     }
 }

@@ -74,6 +74,91 @@ final class IsolationTests: XCTestCase {
             }
         }
     }
+
+    func testParallelBatchFlowKeepsParamsAndRetriesIsolated() async throws {
+        let paramsNode = try CaptureBatchParamsNode()
+        let paramsFlow = try TwoItemParallelBatchFlow(start: paramsNode)
+        try await paramsFlow.run(SharedStore())
+        XCTAssertEqual(Set(paramsNode.observed.snapshot()), ["alpha->alpha", "beta->beta"])
+
+        let retryNode = try BatchRetryNode()
+        let retryFlow = try RetryParallelBatchFlow(start: retryNode)
+        try await retryFlow.run(SharedStore())
+        let rows = retryNode.seen.snapshot().sorted()
+        XCTAssertEqual(rows.count, 6)
+        for row in rows {
+            let pair = row.split(separator: ":")[1].split(separator: "-", omittingEmptySubsequences: false)
+            XCTAssertEqual(pair[0], pair[1].dropFirst(), row)
+        }
+    }
+
+    func testSharedStoreWithLockKeepsConcurrentUpdates() async throws {
+        let keys = (1...20).map { "k\($0)" }
+        let shared = SharedStore()
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for key in keys {
+                group.addTask {
+                    try await Task.sleep(for: .milliseconds(5))
+                    shared.withLock { values in
+                        var results = values["results"] as? [String: Int] ?? [:]
+                        results[key] = key.count
+                        values["results"] = results
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+        XCTAssertEqual((shared["results"] as? [String: Int])?.count, 20)
+    }
+
+    func testConcurrentNodeRunKeepsParamsIsolated() async throws {
+        let node = try NodeRunWriter()
+        try await withThrowingTaskGroup(of: (String, String?).self) { group in
+            for index in 1...12 {
+                group.addTask {
+                    let tenant = "t\(index)"
+                    let shared = SharedStore(["tenant": tenant])
+                    try await node.run(shared)
+                    return (tenant, shared.string("mark"))
+                }
+            }
+            for try await (tenant, mark) in group {
+                XCTAssertEqual(mark, tenant)
+            }
+        }
+    }
+
+    func testConcurrentRunWithParamsKeepsTenantsIsolated() async throws {
+        let node = try ReadSeedNode()
+        let flow = try Flow(start: node)
+        try await withThrowingTaskGroup(of: (String, String?).self) { group in
+            for index in 1...12 {
+                group.addTask {
+                    let tenant = "t\(index)"
+                    let shared = SharedStore()
+                    try await flow.run(shared, params: Params(["tenant": tenant]))
+                    return (tenant, shared.string("seen"))
+                }
+            }
+            for try await (tenant, seen) in group {
+                XCTAssertEqual(seen, tenant)
+            }
+        }
+    }
+
+    func testNodeRunDoesNotPersistMutatedParams() async throws {
+        let node = try AfterRunParamsNode()
+        node.setParams(["seed": "keep"])
+        try await node.run(SharedStore())
+        XCTAssertEqual(node.params["seed"] as? String, "keep")
+        XCTAssertNil(node.params["mutated"])
+    }
+}
+
+final class StringList: Sendable {
+    private let values = Mutex<[String]>([])
+    func append(_ value: String) { values.withLock { $0.append(value) } }
+    func snapshot() -> [String] { values.withLock { $0 } }
 }
 
 final class IntList: Sendable {
@@ -217,6 +302,84 @@ final class CloudLLMNode: Node, @unchecked Sendable {
         shared["provider"] = "cloud"
         shared["answer"] = "cloud:\(model):\(shared.string("prompt") ?? "")"
         return "SUCCESS"
+    }
+}
+
+private final class CaptureBatchParamsNode: Node, @unchecked Sendable {
+    let observed = StringList()
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        let first = params["key"] as? String ?? "<nil>"
+        try await Task.sleep(for: .milliseconds(30))
+        let second = params["key"] as? String ?? "<nil>"
+        observed.append("\(first)->\(second)")
+        return nil
+    }
+}
+
+private final class TwoItemParallelBatchFlow: ParallelBatchFlow, @unchecked Sendable {
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        BatchList([Params(["key": "alpha"]), Params(["key": "beta"])])
+    }
+}
+
+private final class BatchRetryNode: Node, @unchecked Sendable {
+    let seen = StringList()
+
+    init() throws {
+        try super.init(maxRetries: 3)
+    }
+
+    override init(maxRetries: Int = 1, wait: Duration = .zero) throws {
+        try super.init(maxRetries: maxRetries, wait: wait)
+    }
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        params["key"] as? String
+    }
+
+    override func exec(_ prepRes: (any Sendable)?) async throws -> (any Sendable)? {
+        let key = prepRes as? String ?? "?"
+        let first = curRetry
+        try await Task.sleep(for: .milliseconds(20))
+        let second = curRetry
+        seen.append("\(key):\(first)->\(second)")
+        throw FlowmaticError("fail \(key)")
+    }
+
+    override func execFallback(_ prepRes: (any Sendable)?, error: Error) async throws -> (any Sendable)? {
+        "fallback"
+    }
+}
+
+private final class RetryParallelBatchFlow: ParallelBatchFlow, @unchecked Sendable {
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        BatchList([Params(["key": "A"]), Params(["key": "B"])])
+    }
+}
+
+private final class NodeRunWriter: Node, @unchecked Sendable {
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        let tenant = shared.string("tenant") ?? "?"
+        params["mark"] = tenant
+        try await Task.sleep(for: .milliseconds(20))
+        shared["mark"] = params["mark"] as? String
+        return nil
+    }
+}
+
+private final class ReadSeedNode: Node, @unchecked Sendable {
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        try await Task.sleep(for: .milliseconds(10))
+        shared["seen"] = params["tenant"] as? String
+        return nil
+    }
+}
+
+private final class AfterRunParamsNode: Node, @unchecked Sendable {
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        params["mutated"] = "yes"
+        return nil
     }
 }
 

@@ -7,3 +7,5 @@ swift test
 swift run Hello
 swift run OnDeviceAgent
 ```
+
+Concurrent tenants should call `flow.run(shared, params:)`. Update one `SharedStore` key from parallel tasks with `withLock`.

@@ -72,12 +72,32 @@ open class Flow: Node, @unchecked Sendable {
         if Runtime.currentRunOrNil() != nil {
             return try await runInternal(shared)
         }
+        return try await run(shared, limits: limits, params: nil)
+    }
+
+    @discardableResult
+    public func run(_ shared: SharedStore, params: Params) async throws -> String? {
+        try await run(shared, limits: limits, params: params)
+    }
+
+    @discardableResult
+    public func run(_ shared: SharedStore, limits: RunLimits, params: Params?) async throws -> String? {
+        if Runtime.currentRunOrNil() != nil {
+            return try await runInternal(shared)
+        }
         let context = RunContext(limits: limits)
+        let table = ParamsTable()
         return try await withTimeout(limits.timeout) {
             try await Runtime.$run.withValue(context) {
-                try await Runtime.$retry.withValue(RetrySlot(0)) {
-                    self.seedRunParams()
-                    return try await self.runInternal(shared)
+                try await Runtime.$params.withValue(table) {
+                    try await Runtime.$retry.withValue(RetrySlot(0)) {
+                        if let params {
+                            self.seedRunParams(params)
+                        } else {
+                            self.seedRunParams()
+                        }
+                        return try await self.runInternal(shared)
+                    }
                 }
             }
         }
@@ -104,7 +124,9 @@ open class ParallelBatchFlow: Flow, @unchecked Sendable {
             for batchParams in batches {
                 let merged = params.merging(batchParams)
                 group.addTask {
-                    _ = try await self.orchestrate(shared, params: merged)
+                    try await Runtime.withFreshBatchContext {
+                        _ = try await self.orchestrate(shared, params: merged)
+                    }
                 }
             }
             try await group.waitForAll()

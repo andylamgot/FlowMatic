@@ -59,6 +59,53 @@ final class CompilerAndGuardrailTests: XCTestCase {
         XCTAssertThrowsError(try compiler.compile("{")) { error in
             XCTAssertTrue((error as? WorkflowCompileError)?.message.contains("invalid") == true)
         }
+        XCTAssertThrowsError(
+            try compiler.compile(#"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"edges":null}"#)
+        ) { error in
+            XCTAssertTrue((error as? WorkflowCompileError)?.message.contains("edges") == true)
+        }
+    }
+
+    func testCompilerMatchesKotlinJsonCoercion() async throws {
+        let compiler = try compiler()
+
+        let fractionalSteps = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"max_steps":4.0}"#
+        )
+        XCTAssertEqual(fractionalSteps.limits.maxSteps, 1000)
+
+        let fractionalTimeout = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"timeout_ms":75.0}"#
+        )
+        XCTAssertEqual(fractionalTimeout.limits.timeout, .seconds(30))
+
+        let halfTimeout = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"timeout_ms":75.5}"#
+        )
+        XCTAssertEqual(halfTimeout.limits.timeout, .seconds(30))
+
+        let stringTimeout = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"timeout_ms":"75"}"#
+        )
+        XCTAssertEqual(stringTimeout.limits.timeout, .milliseconds(75))
+
+        let stringSteps = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"max_steps":"4"}"#
+        )
+        XCTAssertEqual(stringSteps.limits.maxSteps, 4)
+
+        let numericStart = try compiler.compile(
+            #"{"start_node_id":1,"nodes":[{"id":"1","type":"Echo"}]}"#
+        )
+        XCTAssertEqual(numericStart.startNodeId, "1")
+
+        let numericTarget = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"},{"id":"1","type":"Echo"}],"edges":[{"source":"a","action":"SUCCESS","target":1}]}"#
+        )
+        let shared = SharedStore(["value": 1])
+        let last = try await numericTarget.flow.run(shared)
+        XCTAssertEqual(last, "SUCCESS")
+        XCTAssertEqual(shared.int("echo"), 1)
     }
 
     func testMaxStepsStopsCyclicFlow() async throws {
@@ -160,9 +207,11 @@ private final class ProcessKeyNode: Node, @unchecked Sendable {
     override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
         let key = params["key"] as! String
         let input = shared["input"] as! [String: Int]
-        var results = shared[resultKey] as? [String: Int] ?? [:]
-        results[key] = input[key]! * multiplier
-        shared[resultKey] = results
+        shared.withLock { values in
+            var results = values[resultKey] as? [String: Int] ?? [:]
+            results[key] = input[key]! * multiplier
+            values[resultKey] = results
+        }
         return nil
     }
 }

@@ -22,32 +22,41 @@ public struct WorkflowCompiler: Sendable {
     }
 
     public func compile(_ data: Data) throws -> CompiledWorkflow {
-        let decoded: RawWorkflow
+        let decoded: JSONValue
         do {
-            decoded = try JSONDecoder().decode(RawWorkflow.self, from: data)
+            decoded = try JSONDecoder().decode(JSONValue.self, from: data)
         } catch {
             throw WorkflowCompileError("Workflow JSON is invalid: \(error.localizedDescription)")
         }
-        return try compile(decoded)
+        guard case .object(let definition) = decoded else {
+            throw WorkflowCompileError("Workflow JSON is invalid: expected an object")
+        }
+        return try compile(definition, raw: data)
     }
 
-    private func compile(_ definition: RawWorkflow) throws -> CompiledWorkflow {
-        guard let startNodeId = definition.startNodeId, !startNodeId.isEmpty else {
+    private func compile(_ definition: [String: JSONValue], raw: Data) throws -> CompiledWorkflow {
+        guard let startNodeId = primitiveContent(definition["start_node_id"]), !startNodeId.isEmpty else {
             throw WorkflowCompileError("Workflow is missing start_node_id")
         }
-        guard let nodeSpecs = definition.nodes else {
+        guard let nodesValue = definition["nodes"] else {
             throw WorkflowCompileError("Workflow is missing nodes")
+        }
+        guard case .array(let nodeSpecs) = nodesValue else {
+            throw WorkflowCompileError("Workflow JSON is invalid: nodes must be an array")
         }
         if nodeSpecs.isEmpty {
             throw WorkflowCompileError("Workflow has no nodes")
         }
 
         var nodes: [String: Node] = [:]
-        for spec in nodeSpecs {
-            guard let id = spec.id, !id.isEmpty else {
+        for element in nodeSpecs {
+            guard case .object(let spec) = element else {
+                throw WorkflowCompileError("Workflow JSON is invalid: each node must be an object")
+            }
+            guard let id = primitiveContent(spec["id"]), !id.isEmpty else {
                 throw WorkflowCompileError("A node is missing id")
             }
-            guard let type = spec.type, !type.isEmpty else {
+            guard let type = primitiveContent(spec["type"]), !type.isEmpty else {
                 throw WorkflowCompileError("Node '\(id)' is missing type")
             }
             if nodes[id] != nil {
@@ -59,23 +68,34 @@ public struct WorkflowCompiler: Sendable {
                     "Unknown node type '\(type)' for node '\(id)'. Registered types: [\(registered)]"
                 )
             }
-            nodes[id] = try registry.create(type, spec: spec.asNodeSpec(id: id, type: type))
+            var fields = spec
+            fields.removeValue(forKey: "id")
+            fields.removeValue(forKey: "type")
+            nodes[id] = try registry.create(type, spec: NodeSpec(id: id, type: type, fields: fields))
         }
 
         guard let start = nodes[startNodeId] else {
             throw WorkflowCompileError("start_node_id '\(startNodeId)' does not match any node")
         }
 
-        for edge in definition.edges ?? [] {
-            guard let source = edge.source, !source.isEmpty else {
+        let edges = try edgeList(definition["edges"])
+        for element in edges {
+            guard case .object(let edge) = element else {
+                throw WorkflowCompileError("Workflow JSON is invalid: each edge must be an object")
+            }
+            guard let source = primitiveContent(edge["source"]), !source.isEmpty else {
                 throw WorkflowCompileError("An edge is missing source")
             }
-            let action = edge.action ?? "default"
+            let action = primitiveContent(edge["action"]) ?? "default"
             guard let sourceNode = nodes[source] else {
                 throw WorkflowCompileError("Edge source '\(source)' does not match any node")
             }
-            guard let target = edge.target else {
+            let targetValue = edge["target"]
+            if targetValue == nil || targetValue == .null {
                 continue
+            }
+            guard let target = primitiveContent(targetValue) else {
+                throw WorkflowCompileError("Edge from '\(source)' has an invalid target")
             }
             guard let targetNode = nodes[target] else {
                 throw WorkflowCompileError(
@@ -85,7 +105,7 @@ public struct WorkflowCompiler: Sendable {
             sourceNode.next(targetNode, action: action)
         }
 
-        let limits = try readLimits(definition)
+        let limits = try readLimits(definition, raw: raw)
         let flow = try Flow(start: start, limits: limits)
         return CompiledWorkflow(
             flow: flow,
@@ -95,60 +115,73 @@ public struct WorkflowCompiler: Sendable {
         )
     }
 
-    private func readLimits(_ definition: RawWorkflow) throws -> RunLimits {
+    private func edgeList(_ value: JSONValue?) throws -> [JSONValue] {
+        guard let value else { return [] }
+        if case .null = value {
+            throw WorkflowCompileError("Workflow JSON is invalid: edges must be an array")
+        }
+        guard case .array(let edges) = value else {
+            throw WorkflowCompileError("Workflow JSON is invalid: edges must be an array")
+        }
+        return edges
+    }
+
+    private func readLimits(_ definition: [String: JSONValue], raw: Data) throws -> RunLimits {
         let defaults = RunLimits.default
+        let rawObject = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]
         let timeout: Duration
-        if let timeoutMs = definition.timeoutMs {
+        if isFractionalJSONNumber(rawObject?["timeout_ms"]) {
+            timeout = defaults.timeout
+        } else if let timeoutMs = integerValue(definition["timeout_ms"]) {
             timeout = .milliseconds(timeoutMs)
         } else {
             timeout = defaults.timeout
         }
-        return try RunLimits(
-            timeout: timeout,
-            maxSteps: definition.maxSteps ?? defaults.maxSteps
-        )
-    }
-}
-
-private struct RawWorkflow: Decodable {
-    var startNodeId: String?
-    var nodes: [RawNode]?
-    var edges: [RawEdge]?
-    var timeoutMs: Int?
-    var maxSteps: Int?
-
-    enum CodingKeys: String, CodingKey {
-        case startNodeId = "start_node_id"
-        case nodes
-        case edges
-        case timeoutMs = "timeout_ms"
-        case maxSteps = "max_steps"
-    }
-}
-
-private struct RawNode: Decodable {
-    var id: String?
-    var type: String?
-    var fields: [String: JSONValue]
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: DynamicKey.self)
-        id = try container.decodeIfPresent(String.self, forKey: DynamicKey("id"))
-        type = try container.decodeIfPresent(String.self, forKey: DynamicKey("type"))
-        var fields: [String: JSONValue] = [:]
-        for key in container.allKeys where key.stringValue != "id" && key.stringValue != "type" {
-            fields[key.stringValue] = try container.decode(JSONValue.self, forKey: key)
+        let maxSteps: Int
+        if isFractionalJSONNumber(rawObject?["max_steps"]) {
+            maxSteps = defaults.maxSteps
+        } else {
+            maxSteps = integerValue(definition["max_steps"]) ?? defaults.maxSteps
         }
-        self.fields = fields
-    }
-
-    func asNodeSpec(id: String, type: String) -> NodeSpec {
-        NodeSpec(id: id, type: type, fields: fields)
+        return try RunLimits(timeout: timeout, maxSteps: maxSteps)
     }
 }
 
-private struct RawEdge: Decodable {
-    var source: String?
-    var action: String?
-    var target: String?
+private func isFractionalJSONNumber(_ value: Any?) -> Bool {
+    guard let number = value as? NSNumber else { return false }
+    let type = String(cString: number.objCType)
+    return type == "d" || type == "f"
+}
+
+private func primitiveContent(_ value: JSONValue?) -> String? {
+    guard let value else { return nil }
+    switch value {
+    case .null:
+        return nil
+    case .string(let text):
+        return text
+    case .int(let number):
+        return String(number)
+    case .double(let number):
+        if number.rounded() == number, let whole = Int(exactly: number) {
+            return String(whole)
+        }
+        return String(number)
+    case .bool(let flag):
+        return flag ? "true" : "false"
+    case .array, .object:
+        return nil
+    }
+}
+
+private func integerValue(_ value: JSONValue?) -> Int? {
+    guard let value else { return nil }
+    switch value {
+    case .int(let number):
+        return number
+    case .string(let text):
+        return Int(text)
+    case .double, .bool, .null, .array, .object:
+        return nil
+    }
 }

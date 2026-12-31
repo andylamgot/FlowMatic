@@ -18,8 +18,8 @@ open class Node: @unchecked Sendable {
     }
 
     public var params: Params {
-        if let run = Runtime.currentRunOrNil() {
-            return run.params(of: self)
+        if let table = Runtime.currentParamsOrNil() {
+            return table.params(of: self)
         }
         return localParams
     }
@@ -30,8 +30,8 @@ open class Node: @unchecked Sendable {
 
     public func setParams(_ params: Params?) {
         let copied = (params ?? Params()).copy()
-        if let run = Runtime.currentRunOrNil() {
-            run.setParams(self, copied)
+        if let table = Runtime.currentParamsOrNil() {
+            table.setParams(self, copied)
         } else {
             let snapshot = copied.snapshot()
             for key in localParams.snapshot().keys {
@@ -115,12 +115,25 @@ open class Node: @unchecked Sendable {
 
     @discardableResult
     public func run(_ shared: SharedStore) async throws -> String? {
-        try await Runtime.withRetrySlot {
-            try await runInternal(shared)
+        if Runtime.currentParamsOrNil() != nil {
+            return try await Runtime.withRetrySlot {
+                try await runInternal(shared)
+            }
+        }
+        let table = ParamsTable()
+        table.setParams(self, localParams)
+        return try await Runtime.$params.withValue(table) {
+            try await Runtime.withRetrySlot {
+                try await runInternal(shared)
+            }
         }
     }
 
     func seedRunParams() {
-        Runtime.currentRunOrNil()?.setParams(self, localParams)
+        Runtime.currentParamsOrNil()?.setParams(self, localParams)
+    }
+
+    func seedRunParams(_ params: Params) {
+        Runtime.currentParamsOrNil()?.setParams(self, params)
     }
 }
