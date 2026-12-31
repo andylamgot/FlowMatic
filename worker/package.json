@@ -1,0 +1,14 @@
+{
+  "name": "flowmatic-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "cd .. && ./gradlew :worker:assembleWorker",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
+    "dry-run": "npm run build && wrangler deploy --dry-run --outdir bundled"
+  },
+  "devDependencies": {
+    "wrangler": "^4.54.0"
+  }
+}
