@@ -58,8 +58,11 @@ public class AsyncNode : Node
         Dictionary<string, object?> shared,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var prepRes = await PrepAsync(shared, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         var execRes = await ExecInternalAsync(prepRes, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         return await PostAsync(shared, prepRes, execRes, cancellationToken).ConfigureAwait(false);
     }
 

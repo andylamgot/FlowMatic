@@ -152,17 +152,19 @@ public class AsyncParallelBatchFlow : AsyncFlow
     {
         var prepRes = await PrepAsync(shared, cancellationToken).ConfigureAwait(false);
         var batches = BatchHelpers.AsParamBatches(prepRes);
-        var tasks = batches.Select(batchParams =>
-        {
-            var merged = ParamCopy.Copy(Params);
-            foreach (var pair in batchParams)
+        await ParallelWork.WhenAllFailFastAsync(
+            batches.Select(batchParams => new Func<CancellationToken, Task<string?>>(token =>
             {
-                merged[pair.Key] = pair.Value;
-            }
+                var merged = ParamCopy.Copy(Params);
+                foreach (var pair in batchParams)
+                {
+                    merged[pair.Key] = pair.Value;
+                }
 
-            return OrchestrateAsync(shared, merged, cancellationToken);
-        });
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+                return OrchestrateAsync(shared, merged, token);
+            })),
+            cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         return await PostAsync(shared, prepRes, null, cancellationToken).ConfigureAwait(false);
     }
 }

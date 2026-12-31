@@ -50,7 +50,7 @@ revise.Then(review);
 
 `AsyncNode`, `AsyncFlow`, `AsyncBatchNode`, `AsyncParallelBatchNode`, `AsyncBatchFlow`, and `AsyncParallelBatchFlow` use `Task` and `CancellationToken`. Call `RunAsync`, not `Run`, on async types.
 
-`RunAsync` also accepts a `CancellationToken`. A cancelled caller token surfaces as `OperationCanceledException`. A run that exceeds `RunLimits.Timeout` still throws `FlowTimeoutException`.
+`RunAsync` also accepts a `CancellationToken`. A cancelled caller token surfaces as `OperationCanceledException`. A run that exceeds `RunLimits.Timeout` still throws `FlowTimeoutException`. After a node returns, the runtime checks the timeout even if that node ignored the token. Parallel batch items and parallel batch-flow iterations cancel their siblings when one of them fails.
 
 ## JSON compiler
 
@@ -63,7 +63,7 @@ var compiled = new WorkflowCompiler(registry).Compile(definitionJson);
 await compiled.Flow.RunAsync(shared);
 ```
 
-Factories receive a cloned `JsonElement` and must copy any fields they keep. Compilation throws `WorkflowCompileException` for a missing start node, dangling edges, duplicate ids, empty node lists, invalid JSON, and unknown types. A `null` edge target ends the run for that action.
+Factories receive a cloned `JsonElement` and must copy any fields they keep. Compilation throws `WorkflowCompileException` for a missing start node, dangling edges, duplicate ids, empty node lists, invalid JSON, unknown types, and a non-array `edges` value. Numeric edge targets are accepted as node ids. A `null` edge target ends the run for that action. JSON integers written in scientific notation, such as `1e2`, become 64-bit integers, matching the Kotlin compiler.
 
 `CompileSync` returns a sync `Flow` over the same wired nodes.
 

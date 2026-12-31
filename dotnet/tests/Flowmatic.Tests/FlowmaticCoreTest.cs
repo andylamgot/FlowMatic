@@ -358,6 +358,82 @@ public class FlowmaticCoreTest
         Assert.Equal("0.1.0", FlowmaticInfo.Version);
     }
 
+    [Fact]
+    public void JsonCompilerRejectsNonArrayEdges()
+    {
+        var compiler = Compiler();
+        var objectEdges = Assert.Throws<WorkflowCompileException>(() =>
+            compiler.Compile("""{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"edges":{"source":"a","target":null}}"""));
+        Assert.Contains("edges must be an array", objectEdges.Message);
+
+        var nullEdges = Assert.Throws<WorkflowCompileException>(() =>
+            compiler.Compile("""{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"edges":null}"""));
+        Assert.Contains("edges must be an array", nullEdges.Message);
+    }
+
+    [Fact]
+    public async Task JsonCompilerAcceptsNumericEdgeTargets()
+    {
+        var registry = new NodeRegistry()
+            .Register("Mark", spec => new MarkIdNode(spec.GetProperty("key").GetString() ?? "mark"))
+            .Register("After", _ => new AfterNode());
+        var compiled = new WorkflowCompiler(registry).Compile(
+            """{"start_node_id":"1","nodes":[{"id":"1","type":"Mark","key":"start"},{"id":"2","type":"After"}],"edges":[{"source":"1","action":"default","target":2}]}""");
+        var shared = new Dictionary<string, object?>();
+        await compiled.Flow.RunAsync(shared);
+        Assert.Equal(true, shared["after"]);
+    }
+
+    [Fact]
+    public void JsonScientificNotationIntegersMatchKotlin()
+    {
+        using var document = JsonDocument.Parse("""{"n":1e2,"plain":100,"decimal":1.0e2}""");
+        var shared = JsonValues.JsonObjectToShared(document.RootElement);
+        Assert.Equal(100L, shared["n"]);
+        Assert.Equal(100L, shared["plain"]);
+        Assert.Equal(100.0, shared["decimal"]);
+    }
+
+    [Fact]
+    public async Task TimeoutMsScientificNotationIsApplied()
+    {
+        var registry = new NodeRegistry().Register("Slow", _ => new IgnoreTokenDelayNode(TimeSpan.FromMilliseconds(250)));
+        var compiled = new WorkflowCompiler(registry).Compile(
+            """{"start_node_id":"slow","nodes":[{"id":"slow","type":"Slow"}],"timeout_ms":1e2,"max_steps":10}""");
+        Assert.Equal(100, compiled.Limits.Timeout.TotalMilliseconds);
+        await Assert.ThrowsAsync<FlowTimeoutException>(() => compiled.Flow.RunAsync(new Dictionary<string, object?>()));
+    }
+
+    [Fact]
+    public async Task TimeoutStopsNodeThatIgnoresCancellationToken()
+    {
+        var node = new IgnoreTokenDelayNode(TimeSpan.FromMilliseconds(200));
+        var flow = new AsyncFlow(node, new RunLimits(TimeSpan.FromMilliseconds(50), 100));
+        var shared = new Dictionary<string, object?>();
+        await Assert.ThrowsAsync<FlowTimeoutException>(() => flow.RunAsync(shared));
+        Assert.False(shared.ContainsKey("done"));
+    }
+
+    [Fact]
+    public async Task ParallelBatchCancelsSiblingsWhenOneItemFails()
+    {
+        var node = new FailAndSlowParallelNode();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => node.RunAsync(new Dictionary<string, object?>()));
+        Assert.Equal("fail-fast", error.Message);
+        Assert.False(node.SlowFinished);
+    }
+
+    [Fact]
+    public async Task ParallelBatchFlowCancelsSiblingsWhenOneIterationFails()
+    {
+        var slow = new FailOrSlowMarkNode();
+        var batch = new FailAndSlowParallelBatchFlow(slow);
+        var shared = new Dictionary<string, object?>();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => batch.RunAsync(shared));
+        Assert.Equal("fail-fast", error.Message);
+        Assert.False(shared.ContainsKey("slow"));
+    }
+
     private static WorkflowCompiler Compiler()
     {
         var registry = new NodeRegistry()
@@ -780,4 +856,91 @@ file sealed class CancelNode : AsyncNode
         await Task.Delay(500, cancellationToken);
         return "ok";
     }
+}
+
+file sealed class MarkIdNode : Node
+{
+    private readonly string _key;
+    public MarkIdNode(string key) => _key = key;
+    public override object? Prep(Dictionary<string, object?> shared)
+    {
+        shared[_key] = true;
+        return null;
+    }
+}
+
+file sealed class IgnoreTokenDelayNode : AsyncNode
+{
+    private readonly TimeSpan _delay;
+    public IgnoreTokenDelayNode(TimeSpan delay) => _delay = delay;
+
+    public override async Task<object?> ExecAsync(object? prepRes, CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(_delay);
+        return "ok";
+    }
+
+    public override Task<string?> PostAsync(Dictionary<string, object?> shared, object? prepRes, object? execRes, CancellationToken cancellationToken = default)
+    {
+        shared["done"] = true;
+        return Task.FromResult<string?>(null);
+    }
+}
+
+file sealed class FailAndSlowParallelNode : AsyncParallelBatchNode
+{
+    public bool SlowFinished { get; private set; }
+
+    public override Task<object?> PrepAsync(Dictionary<string, object?> shared, CancellationToken cancellationToken = default) =>
+        Task.FromResult<object?>(new List<string> { "fail", "slow" });
+
+    public override async Task<object?> ExecAsync(object? prepRes, CancellationToken cancellationToken = default)
+    {
+        if (Equals(prepRes, "fail"))
+        {
+            throw new InvalidOperationException("fail-fast");
+        }
+
+        await Task.Delay(150, cancellationToken);
+        SlowFinished = true;
+        return "slow";
+    }
+}
+
+file sealed class FailOrSlowMarkNode : AsyncNode
+{
+    public override async Task<object?> ExecAsync(object? prepRes, CancellationToken cancellationToken = default)
+    {
+        if (Equals(Params.GetValueOrDefault("kind"), "fail"))
+        {
+            throw new InvalidOperationException("fail-fast");
+        }
+
+        await Task.Delay(150, cancellationToken);
+        return "ok";
+    }
+
+    public override Task<string?> PostAsync(Dictionary<string, object?> shared, object? prepRes, object? execRes, CancellationToken cancellationToken = default)
+    {
+        if (Equals(Params.GetValueOrDefault("kind"), "slow"))
+        {
+            shared["slow"] = true;
+        }
+
+        return Task.FromResult<string?>(null);
+    }
+}
+
+file sealed class FailAndSlowParallelBatchFlow : AsyncParallelBatchFlow
+{
+    public FailAndSlowParallelBatchFlow(BaseNode start) : base(start)
+    {
+    }
+
+    public override Task<object?> PrepAsync(Dictionary<string, object?> shared, CancellationToken cancellationToken = default) =>
+        Task.FromResult<object?>(new List<Dictionary<string, object?>>
+        {
+            new() { ["kind"] = "fail" },
+            new() { ["kind"] = "slow" },
+        });
 }

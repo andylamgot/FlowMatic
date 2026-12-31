@@ -64,9 +64,42 @@ public static class JsonValues
     public static string SharedToJson(IReadOnlyDictionary<string, object?> shared) =>
         JsonSerializer.Serialize(shared.ToDictionary(p => p.Key, p => ToSerializable(p.Value)));
 
+    internal static bool TryGetIntegralNumber(JsonElement element, out long value)
+    {
+        value = 0;
+        if (element.ValueKind != JsonValueKind.Number)
+        {
+            return false;
+        }
+
+        if (element.TryGetInt64(out value))
+        {
+            return true;
+        }
+
+        var raw = element.GetRawText();
+        if (raw.IndexOf('.') >= 0)
+        {
+            return false;
+        }
+
+        if (!element.TryGetDouble(out var number) || double.IsNaN(number) || double.IsInfinity(number))
+        {
+            return false;
+        }
+
+        if (number < long.MinValue || number > long.MaxValue || number != Math.Truncate(number))
+        {
+            return false;
+        }
+
+        value = (long)number;
+        return true;
+    }
+
     private static object? NumberToAny(JsonElement element)
     {
-        if (element.TryGetInt64(out var longValue))
+        if (TryGetIntegralNumber(element, out var longValue))
         {
             return longValue;
         }

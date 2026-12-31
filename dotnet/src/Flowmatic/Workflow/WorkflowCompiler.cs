@@ -110,8 +110,13 @@ public sealed class WorkflowCompiler
             throw new WorkflowCompileException($"start_node_id '{startNodeId}' does not match any node");
         }
 
-        if (definition.TryGetProperty("edges", out var edges) && edges.ValueKind == JsonValueKind.Array)
+        if (definition.TryGetProperty("edges", out var edges))
         {
+            if (edges.ValueKind != JsonValueKind.Array)
+            {
+                throw new WorkflowCompileException("Workflow edges must be an array");
+            }
+
             foreach (var edge in edges.EnumerateArray())
             {
                 if (edge.ValueKind != JsonValueKind.Object)
@@ -133,13 +138,9 @@ public sealed class WorkflowCompiler
                     continue;
                 }
 
-                if (targetElement.ValueKind != JsonValueKind.String)
-                {
-                    throw new WorkflowCompileException($"Edge from '{source}' has an invalid target");
-                }
-
-                var target = targetElement.GetString();
-                if (string.IsNullOrEmpty(target) || !nodes.TryGetValue(target, out var targetNode))
+                var target = PrimitiveContent(targetElement)
+                    ?? throw new WorkflowCompileException($"Edge from '{source}' has an invalid target");
+                if (!nodes.TryGetValue(target, out var targetNode))
                 {
                     throw new WorkflowCompileException(
                         $"Dangling edge: '{source}' --{action}--> '{target}' but '{target}' is not a node");
@@ -169,8 +170,15 @@ public sealed class WorkflowCompiler
             return null;
         }
 
-        return value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString();
+        return PrimitiveContent(value);
     }
+
+    private static string? PrimitiveContent(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => value.GetRawText(),
+        _ => null,
+    };
 
     private static RunLimits ReadLimits(JsonElement definition)
     {
@@ -179,17 +187,17 @@ public sealed class WorkflowCompiler
         var maxSteps = defaults.MaxSteps;
 
         if (definition.TryGetProperty("timeout_ms", out var timeoutElement) &&
-            timeoutElement.ValueKind == JsonValueKind.Number &&
-            timeoutElement.TryGetInt64(out var timeoutMs))
+            JsonValues.TryGetIntegralNumber(timeoutElement, out var timeoutMs))
         {
             timeout = TimeSpan.FromMilliseconds(timeoutMs);
         }
 
         if (definition.TryGetProperty("max_steps", out var maxStepsElement) &&
-            maxStepsElement.ValueKind == JsonValueKind.Number &&
-            maxStepsElement.TryGetInt32(out var parsedSteps))
+            JsonValues.TryGetIntegralNumber(maxStepsElement, out var parsedSteps) &&
+            parsedSteps >= int.MinValue &&
+            parsedSteps <= int.MaxValue)
         {
-            maxSteps = parsedSteps;
+            maxSteps = (int)parsedSteps;
         }
 
         return new RunLimits(timeout, maxSteps);

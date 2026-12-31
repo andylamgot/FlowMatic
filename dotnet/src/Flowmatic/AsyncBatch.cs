@@ -33,9 +33,10 @@ public class AsyncParallelBatchNode : AsyncNode
     internal override async Task<object?> ExecInternalAsync(object? prepRes, CancellationToken cancellationToken)
     {
         var items = BatchHelpers.AsItemList(prepRes);
-        var tasks = items.Select(item => Runtime.Runtime.WithFreshRetryAsync(
-            () => ExecInternalAsyncItem(item, cancellationToken)));
-        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+        var results = await ParallelWork.WhenAllFailFastAsync(
+            items.Select(item => new Func<CancellationToken, Task<object?>>(token =>
+                Runtime.Runtime.WithFreshRetryAsync(() => ExecInternalAsyncItem(item, token)))),
+            cancellationToken).ConfigureAwait(false);
         return results.ToList();
     }
 
