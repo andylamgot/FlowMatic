@@ -43,7 +43,7 @@ Status codes: none 0, running 1, waiting 2, done 3, failed 4, max steps 5, timeo
 5. `approve` / `reject` resume an approval node. `fulfill` resumes an agent node.
 6. `expire` closes a running or waiting run after `timeoutSeconds`.
 
-A missing successor, or a target of `0`, ends the run. The run is `DONE` unless the last action was `FAIL` or `REJECTED`.
+A missing successor, or a target of `0`, ends the run. The run is `DONE` unless the last action was `FAIL` or `REJECTED`. A `default` edge matches only the `default` action. `RETRY` follows a `RETRY` edge when one exists; otherwise the node retries up to `maxRetries`.
 
 ## JSON converter
 
@@ -52,7 +52,7 @@ cd solidity
 python3 tools/json_to_calldata.py examples/approval.json --out examples/approval.calldata.json
 ```
 
-The converter validates the same graph rules as the Kotlin compiler: missing start node, duplicate ids, unknown types, and dangling edges fail. A `null` target becomes `0`. Node `type` may use the EVM names above. SmartC aliases such as `CheckAmount`, `Wait`, and `SendSigna` map onto `CheckValue`, `Approve`, and `TransferNative`.
+The converter validates the same graph rules as the Kotlin compiler: missing start node, duplicate ids, unknown types, dangling edges, and duplicate `(source, action)` pairs fail. A `null` target becomes `0`. Node `type` may use the EVM names above. SmartC aliases such as `CheckAmount`, `Wait`, and `SendSigna` map onto `CheckValue`, `Approve`, and `TransferNative`.
 
 ## Local build and test
 
@@ -68,12 +68,12 @@ forge test --gas-report
 
 ## Security
 
-- **Run isolation.** Shared slots, retry counters, and approval bits live on the `runId`. Two users cannot read or write each other's run state. Native and ERC-20 balances sit on the engine and are shared by every workflow registered there.
+- **Run isolation.** Shared slots, retry counters, approval bits, and native escrow live on the `runId`. `TransferNative` spends only that run's `startRun` value. Unspent escrow returns to the starter when the run ends. If the starter rejects the refund, `claimRefund` pays it later. ERC-20 balances still sit on the engine and are shared by every workflow registered there.
 - **Reentrancy.** `startRun`, `step`, `approve`, `reject`, `fulfill`, and `expire` take a lock. Tests cover a receiver, an ERC-20, and an adapter that try to re-enter `step`.
 - **Checks-effects-interactions.** The run lock is taken before node execution. External calls happen only inside transfer and adapter nodes. A failed call becomes `RETRY` or `FAIL` and does not leave a half-finished successor.
 - **Access control.** Only the workflow owner can lock the graph. Approval and agent callbacks check the configured addresses. Public start is off unless the owner enables it at registration.
 - **Gas bounds.** `maxSteps` stops a cycle. `maxStepsPerTx` stops one transaction from walking the whole graph. `timeoutSeconds` stops a waiting run that never resumes.
-- **Graph commitment.** Registration stores `graphHash = keccak256(abi.encode(nodes, edges, start, limits))` so an off-chain copy can be checked against the chain.
+- **Graph commitment.** Registration stores `graphHash = keccak256(abi.encode(nodes, edges, start, limits, allowPublicStart))` so an off-chain copy can be checked against the chain.
 - **No secrets.** Calldata, events, and balances are public.
 
 Adapter contracts are untrusted. They can return any action and write run slots, but they cannot mutate another run, unlock a workflow, or bypass the reentrancy lock.
@@ -84,7 +84,7 @@ Use the same JSON graph on Signum and on an EVM chain when the node types have a
 
 ## Limits
 
-- One engine holds many workflows and runs. It is not a clone-per-workflow factory. Fund a separate engine when workflows must not share a treasury.
+- One engine holds many workflows and runs. It is not a clone-per-workflow factory. ERC-20 inventory is shared; fund a separate engine when token treasuries must stay apart.
 - Shared state is sixteen integer slots, not a free-form map.
 - `via_ir` is on because `registerWorkflow` takes nested calldata structs.
 - This repository does not deploy the engine.

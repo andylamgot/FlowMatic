@@ -90,6 +90,7 @@ library FlowmaticTypes {
         uint32 steps;
         uint64 startedAt;
         uint256 paidValue;
+        uint256 escrow;
         uint8 retriesUsed;
         uint8 approvalCount;
     }

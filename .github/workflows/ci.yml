@@ -47,7 +47,7 @@ jobs:
         run: forge install foundry-rs/forge-std --no-git
       - name: Convert example workflows
         run: |
-          pip install eth-abi eth-hash
+          pip install eth-abi "eth-hash[pycryptodome]"
           python3 tools/json_to_calldata.py examples/branching.json --out /tmp/branching.calldata.json
           python3 tools/json_to_calldata.py examples/approval.json --out /tmp/approval.calldata.json
           python3 tools/json_to_calldata.py examples/cycle.json --out /tmp/cycle.calldata.json

@@ -88,7 +88,8 @@ contract FlowmaticEngineTest is Test {
         engine.approve(runId);
         T.Run memory run = engine.getRun(runId);
         assertEq(run.status, T.ST_DONE);
-        assertEq(alice.balance, before - 1 ether + 0.25 ether);
+        assertEq(alice.balance, before);
+        assertEq(run.escrow, 0);
     }
 
     function test_rejectEndsFailed() public {
@@ -256,7 +257,7 @@ contract FlowmaticEngineTest is Test {
         receiver.arm(engine, 1);
         uint256 before = address(engine).balance;
         vm.prank(alice);
-        uint256 runId = engine.startRun(wf);
+        uint256 runId = engine.startRun{value: 1 ether}(wf);
         assertEq(runId, 1);
         assertEq(engine.getRun(runId).status, T.ST_FAILED);
         assertEq(address(engine).balance, before);
@@ -405,6 +406,115 @@ contract FlowmaticEngineTest is Test {
         vm.prank(carol);
         vm.expectRevert(FlowmaticEngine.InvalidGraph.selector);
         engine.fulfill(runId, T.ACT_SUCCESS, 16, 1);
+    }
+
+    function test_failDoesNotFollowDefaultEdge() public {
+        T.NodeDef[] memory nodes = new T.NodeDef[](2);
+        nodes[0] = _checkGe(0, 10);
+        nodes[1] = _store(1, 777);
+        T.EdgeDef[] memory edges = new T.EdgeDef[](2);
+        edges[0] = T.EdgeDef(1, T.ACT_DEFAULT, 2);
+        edges[1] = T.EdgeDef(2, T.ACT_SUCCESS, 0);
+        uint256 wf = _register(nodes, edges, 1, 4, 4, 1 days, false);
+        vm.prank(owner);
+        uint256 runId = engine.startRun(wf);
+        assertEq(engine.getShared(runId, 1), 0);
+        assertEq(engine.getRun(runId).status, T.ST_FAILED);
+        assertEq(engine.getRun(runId).lastAction, T.ACT_FAIL);
+    }
+
+    function test_duplicateEdgeRejected() public {
+        T.NodeDef[] memory nodes = new T.NodeDef[](2);
+        nodes[0] = _nop();
+        nodes[1] = _nop();
+        T.EdgeDef[] memory edges = new T.EdgeDef[](2);
+        edges[0] = T.EdgeDef(1, T.ACT_SUCCESS, 2);
+        edges[1] = T.EdgeDef(1, T.ACT_SUCCESS, 0);
+        vm.prank(owner);
+        vm.expectRevert(FlowmaticEngine.InvalidGraph.selector);
+        engine.registerWorkflow(nodes, edges, 1, 4, 4, 1 days, false);
+    }
+
+    function test_retryEdgeIsTaken() public {
+        StoreAdapter adapter = new StoreAdapter(0, 1, T.ACT_RETRY);
+        T.NodeDef[] memory nodes = new T.NodeDef[](2);
+        nodes[0] = _adapter(address(adapter));
+        nodes[1] = _store(1, 99);
+        T.EdgeDef[] memory edges = new T.EdgeDef[](2);
+        edges[0] = T.EdgeDef(1, T.ACT_RETRY, 2);
+        edges[1] = T.EdgeDef(2, T.ACT_SUCCESS, 0);
+        uint256 wf = _register(nodes, edges, 1, 4, 4, 1 days, false);
+        vm.prank(owner);
+        uint256 runId = engine.startRun(wf);
+        assertEq(engine.getShared(runId, 1), 99);
+        assertEq(engine.getRun(runId).status, T.ST_DONE);
+    }
+
+    function test_adapterRejectedEndsFailed() public {
+        StoreAdapter adapter = new StoreAdapter(0, 0, T.ACT_REJECTED);
+        T.NodeDef[] memory nodes = new T.NodeDef[](1);
+        nodes[0] = _adapter(address(adapter));
+        T.EdgeDef[] memory edges = new T.EdgeDef[](0);
+        uint256 wf = _register(nodes, edges, 1, 4, 4, 1 days, false);
+        vm.prank(owner);
+        uint256 runId = engine.startRun(wf);
+        assertEq(engine.getRun(runId).lastAction, T.ACT_REJECTED);
+        assertEq(engine.getRun(runId).status, T.ST_FAILED);
+    }
+
+    function test_publicStartCannotSpendAnotherRunsEscrow() public {
+        T.NodeDef[] memory payNodes = new T.NodeDef[](2);
+        payNodes[0] = _approve(1, _addrs(alice, bob, carol));
+        payNodes[1] = _transferNative(address(0), 0.25 ether);
+        T.EdgeDef[] memory payEdges = new T.EdgeDef[](3);
+        payEdges[0] = T.EdgeDef(1, T.ACT_APPROVED, 2);
+        payEdges[1] = T.EdgeDef(1, T.ACT_REJECTED, 0);
+        payEdges[2] = T.EdgeDef(2, T.ACT_SUCCESS, 0);
+        uint256 payWf = _register(payNodes, payEdges, 1, 8, 8, 1 days, true);
+        vm.prank(alice);
+        uint256 payRun = engine.startRun{value: 1 ether}(payWf);
+
+        T.NodeDef[] memory drainNodes = new T.NodeDef[](1);
+        drainNodes[0] = _transferNative(address(0), 1 ether);
+        T.EdgeDef[] memory drainEdges = new T.EdgeDef[](1);
+        drainEdges[0] = T.EdgeDef(1, T.ACT_SUCCESS, 0);
+        uint256 drainWf = _register(drainNodes, drainEdges, 1, 4, 4, 1 days, true);
+        uint256 attackerBefore = bob.balance;
+        vm.prank(bob);
+        uint256 drainRun = engine.startRun(drainWf);
+        assertEq(engine.getRun(drainRun).status, T.ST_FAILED);
+        assertEq(bob.balance, attackerBefore);
+
+        uint256 aliceBefore = alice.balance;
+        vm.prank(alice);
+        engine.approve(payRun);
+        assertEq(engine.getRun(payRun).status, T.ST_DONE);
+        assertEq(alice.balance, aliceBefore + 1 ether);
+    }
+
+    function test_failedRunRefundsPaidEth() public {
+        T.NodeDef[] memory nodes = new T.NodeDef[](1);
+        nodes[0] = _checkValue(2 ether);
+        T.EdgeDef[] memory edges = new T.EdgeDef[](1);
+        edges[0] = T.EdgeDef(1, T.ACT_FAIL, 0);
+        uint256 wf = _register(nodes, edges, 1, 4, 4, 1 days, true);
+        uint256 before = alice.balance;
+        vm.prank(alice);
+        uint256 runId = engine.startRun{value: 1 ether}(wf);
+        assertEq(engine.getRun(runId).status, T.ST_FAILED);
+        assertEq(alice.balance, before);
+        assertEq(engine.getRun(runId).escrow, 0);
+    }
+
+    function test_graphHashIncludesPublicStart() public {
+        T.NodeDef[] memory nodes = new T.NodeDef[](1);
+        nodes[0] = _nop();
+        T.EdgeDef[] memory edges = new T.EdgeDef[](0);
+        vm.prank(owner);
+        uint256 a = engine.registerWorkflow(nodes, edges, 1, 4, 4, 1 days, false);
+        vm.prank(owner);
+        uint256 b = engine.registerWorkflow(nodes, edges, 1, 4, 4, 1 days, true);
+        assertTrue(engine.getWorkflow(a).graphHash != engine.getWorkflow(b).graphHash);
     }
 
     function test_invalidGraphRejected() public {

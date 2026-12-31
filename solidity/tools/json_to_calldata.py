@@ -119,6 +119,7 @@ def convert(definition: dict) -> dict:
         fail(f"start_node_id '{start_id}' does not match any node")
 
     encoded_edges = []
+    seen_edges = set()
     for edge in definition.get("edges") or []:
         source = edge.get("source")
         if source not in index:
@@ -134,6 +135,10 @@ def convert(definition: dict) -> dict:
             if target not in index:
                 fail(f"Dangling edge: '{source}' --{action_name}--> '{target}'")
             target_index = index[target]
+        key = (index[source], action)
+        if key in seen_edges:
+            fail(f"Duplicate edge: '{source}' --{action_name}-->")
+        seen_edges.add(key)
         encoded_edges.append((index[source], action, target_index))
 
     max_steps = as_int(definition.get("max_steps"), 1000)

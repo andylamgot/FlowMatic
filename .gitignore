@@ -34,3 +34,4 @@ solidity/out/
 solidity/cache/
 solidity/broadcast/
 solidity/lib/
+solidity/tools/__pycache__/

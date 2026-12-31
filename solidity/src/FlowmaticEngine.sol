@@ -21,6 +21,8 @@ contract FlowmaticEngine {
     error TransferFailed();
     error UnknownNodeType();
     error AdapterFailed();
+    error NothingToClaim();
+    error RefundFailed();
 
     event WorkflowRegistered(uint256 indexed workflowId, address indexed owner, bytes32 graphHash);
     event WorkflowLocked(uint256 indexed workflowId);
@@ -35,6 +37,8 @@ contract FlowmaticEngine {
     event NativeTransferred(uint256 indexed runId, address indexed to, uint256 amount);
     event TokenTransferred(uint256 indexed runId, address indexed token, address indexed to, uint256 amount);
     event RunFinished(uint256 indexed runId, uint8 status, uint8 lastAction, uint32 steps);
+    event EscrowRefunded(uint256 indexed runId, address indexed starter, uint256 amount);
+    event EscrowClaimable(uint256 indexed runId, address indexed starter, uint256 amount);
 
     uint256 public nextWorkflowId = 1;
     uint256 public nextRunId = 1;
@@ -55,8 +59,6 @@ contract FlowmaticEngine {
         _;
         _locked = 1;
     }
-
-    receive() external payable {}
 
     function registerWorkflow(
         T.NodeDef[] calldata nodes,
@@ -91,10 +93,15 @@ contract FlowmaticEngine {
             T.EdgeDef calldata edge = edges[j];
             if (edge.source == 0 || edge.source > n) revert InvalidGraph();
             if (edge.target > n) revert InvalidGraph();
+            for (uint16 k = 0; k < j; k++) {
+                if (edges[k].source == edge.source && edges[k].action == edge.action) revert InvalidGraph();
+            }
             _edges[workflowId].push(edge);
         }
 
-        wf.graphHash = keccak256(abi.encode(nodes, edges, startNode, maxSteps, maxStepsPerTx, timeoutSeconds));
+        wf.graphHash = keccak256(
+            abi.encode(nodes, edges, startNode, maxSteps, maxStepsPerTx, timeoutSeconds, allowPublicStart)
+        );
         emit WorkflowRegistered(workflowId, msg.sender, wf.graphHash);
     }
 
@@ -118,6 +125,7 @@ contract FlowmaticEngine {
         run.status = T.ST_RUNNING;
         run.startedAt = uint64(block.timestamp);
         run.paidValue = msg.value;
+        run.escrow = msg.value;
 
         emit RunStarted(runId, workflowId, msg.sender, msg.value);
         _advance(runId);
@@ -168,12 +176,27 @@ contract FlowmaticEngine {
         address fulfiller = node.account == address(0) ? _workflows[run.workflowId].owner : node.account;
         if (msg.sender != fulfiller) revert NotFulfiller();
         if (action == T.ACT_WAIT) revert InvalidGraph();
-
         if (slot >= T.SHARED_SLOTS) revert InvalidGraph();
         _shared[runId][slot] = value;
         emit SharedWritten(runId, slot, value);
         emit AgentFulfilled(runId, msg.sender, action);
         _resume(runId, action);
+    }
+
+    function claimRefund(uint256 runId) external nonReentrant {
+        T.Run storage run = _requireRun(runId);
+        if (run.status == T.ST_RUNNING || run.status == T.ST_WAITING || run.status == T.ST_NONE) {
+            revert RunNotActive();
+        }
+        uint256 amount = run.escrow;
+        if (amount == 0) revert NothingToClaim();
+        run.escrow = 0;
+        (bool ok,) = run.starter.call{value: amount}("");
+        if (!ok) {
+            run.escrow = amount;
+            revert RefundFailed();
+        }
+        emit EscrowRefunded(runId, run.starter, amount);
     }
 
     function getWorkflow(uint256 workflowId) external view returns (T.Workflow memory) {
@@ -265,12 +288,20 @@ contract FlowmaticEngine {
                 return;
             }
             if (action == T.ACT_RETRY) {
+                (bool hasRetry, uint16 retryTarget) = _lookupSuccessor(run.workflowId, nodeIndex, T.ACT_RETRY);
+                if (!hasRetry) continue;
+                if (retryTarget == T.END_NODE) {
+                    _finish(runId, T.ST_DONE);
+                    return;
+                }
+                run.currentNode = retryTarget;
+                run.retriesUsed = 0;
                 continue;
             }
 
             uint16 next = _successor(run.workflowId, nodeIndex, action);
             if (next == T.END_NODE) {
-                _finish(runId, action == T.ACT_FAIL ? T.ST_FAILED : T.ST_DONE);
+                _finish(runId, _terminalStatus(action));
                 return;
             }
             run.currentNode = next;
@@ -285,7 +316,7 @@ contract FlowmaticEngine {
         run.status = T.ST_RUNNING;
         uint16 next = _successor(run.workflowId, run.currentNode, action);
         if (next == T.END_NODE) {
-            _finish(runId, action == T.ACT_FAIL || action == T.ACT_REJECTED ? T.ST_FAILED : T.ST_DONE);
+            _finish(runId, _terminalStatus(action));
             return;
         }
         run.currentNode = next;
@@ -351,11 +382,15 @@ contract FlowmaticEngine {
         T.Run storage run = _runs[runId];
         address to = node.account == address(0) ? run.starter : node.account;
         uint256 amount = node.amount;
-        if (amount == 0 || address(this).balance < amount) {
+        if (amount == 0 || run.escrow < amount) {
             return _retryOrFail(run, node);
         }
+        run.escrow -= amount;
         (bool ok,) = to.call{value: amount}("");
-        if (!ok) return _retryOrFail(run, node);
+        if (!ok) {
+            run.escrow += amount;
+            return _retryOrFail(run, node);
+        }
         emit NativeTransferred(runId, to, amount);
         return T.ACT_SUCCESS;
     }
@@ -388,13 +423,21 @@ contract FlowmaticEngine {
         try IFlowmaticNode(node.adapter).exec(runId, run.workflowId, nodeIndex, run.starter, slots) returns (
             uint8 action, uint8[] memory writeSlots, uint256[] memory writeValues
         ) {
-            if (writeSlots.length != writeValues.length) revert AdapterFailed();
+            if (writeSlots.length != writeValues.length || action == T.ACT_WAIT) {
+                return (_retryOrFail(run, node), false);
+            }
             for (uint256 i = 0; i < writeSlots.length; i++) {
-                if (writeSlots[i] >= T.SHARED_SLOTS) revert AdapterFailed();
+                if (writeSlots[i] >= T.SHARED_SLOTS) return (_retryOrFail(run, node), false);
+            }
+            for (uint256 i = 0; i < writeSlots.length; i++) {
                 _shared[runId][writeSlots[i]] = writeValues[i];
                 emit SharedWritten(runId, writeSlots[i], writeValues[i]);
             }
-            if (action == T.ACT_WAIT) revert AdapterFailed();
+            if (action == T.ACT_RETRY) {
+                (bool hasRetry,) = _lookupSuccessor(run.workflowId, nodeIndex, T.ACT_RETRY);
+                if (hasRetry) return (T.ACT_RETRY, false);
+                return (_retryOrFail(run, node), false);
+            }
             return (action, false);
         } catch {
             return (_retryOrFail(run, node), false);
@@ -410,15 +453,27 @@ contract FlowmaticEngine {
     }
 
     function _successor(uint256 workflowId, uint16 source, uint8 action) private view returns (uint16) {
+        (, uint16 target) = _lookupSuccessor(workflowId, source, action);
+        return target;
+    }
+
+    function _lookupSuccessor(uint256 workflowId, uint16 source, uint8 action)
+        private
+        view
+        returns (bool found, uint16 target)
+    {
         T.EdgeDef[] storage edges = _edges[workflowId];
-        uint16 fallbackTarget = type(uint16).max;
         for (uint256 i = 0; i < edges.length; i++) {
-            if (edges[i].source != source) continue;
-            if (edges[i].action == action) return edges[i].target;
-            if (edges[i].action == T.ACT_DEFAULT) fallbackTarget = edges[i].target;
+            if (edges[i].source == source && edges[i].action == action) {
+                return (true, edges[i].target);
+            }
         }
-        if (fallbackTarget != type(uint16).max) return fallbackTarget;
-        return T.END_NODE;
+        return (false, T.END_NODE);
+    }
+
+    function _terminalStatus(uint8 action) private pure returns (uint8) {
+        if (action == T.ACT_FAIL || action == T.ACT_REJECTED) return T.ST_FAILED;
+        return T.ST_DONE;
     }
 
     function _finish(uint256 runId, uint8 status) private {
@@ -426,6 +481,16 @@ contract FlowmaticEngine {
         run.status = status;
         run.waitKind = T.WAIT_NONE;
         emit RunFinished(runId, status, run.lastAction, run.steps);
+        uint256 refund = run.escrow;
+        if (refund == 0) return;
+        run.escrow = 0;
+        (bool ok,) = run.starter.call{value: refund}("");
+        if (!ok) {
+            run.escrow = refund;
+            emit EscrowClaimable(runId, run.starter, refund);
+            return;
+        }
+        emit EscrowRefunded(runId, run.starter, refund);
     }
 
     function _requireIdle() private view {
