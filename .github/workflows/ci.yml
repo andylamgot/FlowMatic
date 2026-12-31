@@ -30,6 +30,25 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
 
+  smartc:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: smartc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: smartc/package-lock.json
+      - name: Install SmartC compiler and simulator
+        run: npm ci
+      - name: Compile every contract
+        run: npm run compile
+      - name: Simulate transactions and check state
+        run: npm test
+
   docs:
     runs-on: ubuntu-latest
     steps:
