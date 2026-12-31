@@ -28,3 +28,9 @@ site/
 # Env
 .env
 .env.*
+
+# Foundry
+solidity/out/
+solidity/cache/
+solidity/broadcast/
+solidity/lib/

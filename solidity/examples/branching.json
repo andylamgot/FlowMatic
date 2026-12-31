@@ -1,0 +1,20 @@
+{
+  "start_node_id": "store_input",
+  "allow_public_start": true,
+  "max_steps": 8,
+  "max_steps_per_tx": 8,
+  "timeout_seconds": 86400,
+  "nodes": [
+    {"id": "store_input", "type": "Store", "slot": 0, "amount": 5},
+    {"id": "check", "type": "CheckGe", "slot": 0, "min_value": 10},
+    {"id": "ok", "type": "Store", "slot": 1, "amount": 100},
+    {"id": "fail", "type": "Store", "slot": 1, "amount": 200}
+  ],
+  "edges": [
+    {"source": "store_input", "action": "SUCCESS", "target": "check"},
+    {"source": "check", "action": "SUCCESS", "target": "ok"},
+    {"source": "check", "action": "FAIL", "target": "fail"},
+    {"source": "ok", "action": "SUCCESS", "target": null},
+    {"source": "fail", "action": "SUCCESS", "target": null}
+  ]
+}

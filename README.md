@@ -37,12 +37,23 @@ npx wrangler deploy --dry-run
 
 The Worker exposes `GET /health` and `POST /v1/run`. Set `OPENAI_API_KEY` with Wrangler secrets; do not commit keys. Details: [Deploying on Cloudflare](https://andylamgot.github.io/FlowMatic/cloudflare/).
 
+## Solidity / EVM
+
+```bash
+cd solidity
+forge install foundry-rs/forge-std --no-git
+forge test
+```
+
+The engine stores workflow graphs on-chain and advances isolated runs as a state machine. Details: [Smart contracts (Solidity / EVM)](https://andylamgot.github.io/FlowMatic/solidity/).
+
 ## Documentation
 
 - [Home](https://andylamgot.github.io/FlowMatic/)
 - [Core concepts](https://andylamgot.github.io/FlowMatic/core-concepts/)
 - [JSON workflow schema](https://andylamgot.github.io/FlowMatic/json-workflow/)
 - [Deploying on Cloudflare](https://andylamgot.github.io/FlowMatic/cloudflare/)
+- [Smart contracts (Solidity / EVM)](https://andylamgot.github.io/FlowMatic/solidity/)
 - [API reference](https://andylamgot.github.io/FlowMatic/api/)
 
 ## License
