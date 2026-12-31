@@ -1,0 +1,16 @@
+{
+  "program_name": "FlowmaticCyc",
+  "activation_amount": "2.0",
+  "start_node_id": "tick",
+  "allow_public_start": true,
+  "lock_config": true,
+  "max_steps": 3,
+  "max_steps_per_tx": 8,
+  "timeout_blocks": 1440,
+  "nodes": [
+    {"id": "tick", "type": "Add", "arg0": 2, "arg1": 1}
+  ],
+  "edges": [
+    {"source": "tick", "action": "SUCCESS", "target": "tick"}
+  ]
+}

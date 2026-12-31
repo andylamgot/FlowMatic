@@ -1,0 +1,27 @@
+{
+  "program_name": "FlowmaticPay",
+  "activation_amount": "2.0",
+  "start_node_id": "check_payment",
+  "allow_public_start": true,
+  "lock_config": true,
+  "max_steps": 8,
+  "max_steps_per_tx": 4,
+  "timeout_blocks": 1440,
+  "nodes": [
+    {"id": "check_payment", "type": "CheckAmount", "arg0": 100000000},
+    {"id": "wait_owner", "type": "Wait", "arg0": 0},
+    {"id": "payout", "type": "SendSigna", "arg0": 25000000, "arg1": 0, "max_retries": 2},
+    {"id": "notify_ok", "type": "Emit", "arg0": 1, "arg1": 0},
+    {"id": "notify_reject", "type": "Emit", "arg0": 2, "arg1": 0}
+  ],
+  "edges": [
+    {"source": "check_payment", "action": "SUCCESS", "target": "wait_owner"},
+    {"source": "check_payment", "action": "FAIL", "target": "notify_reject"},
+    {"source": "wait_owner", "action": "APPROVED", "target": "payout"},
+    {"source": "wait_owner", "action": "REJECTED", "target": "notify_reject"},
+    {"source": "payout", "action": "SUCCESS", "target": "notify_ok"},
+    {"source": "payout", "action": "FAIL", "target": "notify_reject"},
+    {"source": "notify_ok", "action": "SUCCESS", "target": null},
+    {"source": "notify_reject", "action": "SUCCESS", "target": null}
+  ]
+}

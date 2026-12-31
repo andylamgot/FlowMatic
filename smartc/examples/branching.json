@@ -1,0 +1,25 @@
+{
+  "program_name": "FlowmaticBr",
+  "activation_amount": "2.0",
+  "start_node_id": "primary",
+  "allow_public_start": true,
+  "lock_config": true,
+  "max_steps": 8,
+  "max_steps_per_tx": 4,
+  "timeout_blocks": 1440,
+  "nodes": [
+    {"id": "primary", "type": "CheckGe", "arg0": 0, "arg1": 1},
+    {"id": "primary_ok", "type": "Store", "arg0": 1, "arg1": 100},
+    {"id": "backup", "type": "Store", "arg0": 1, "arg1": 200},
+    {"id": "emit_ok", "type": "Emit", "arg0": 1, "arg1": 0},
+    {"id": "emit_backup", "type": "Emit", "arg0": 2, "arg1": 0}
+  ],
+  "edges": [
+    {"source": "primary", "action": "SUCCESS", "target": "primary_ok"},
+    {"source": "primary", "action": "FAIL", "target": "backup"},
+    {"source": "primary_ok", "action": "SUCCESS", "target": "emit_ok"},
+    {"source": "backup", "action": "SUCCESS", "target": "emit_backup"},
+    {"source": "emit_ok", "action": "SUCCESS", "target": null},
+    {"source": "emit_backup", "action": "SUCCESS", "target": null}
+  ]
+}

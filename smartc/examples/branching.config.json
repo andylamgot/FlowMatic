@@ -1,0 +1,158 @@
+{
+  "configTx": [
+    {
+      "op": "SET_LIMITS",
+      "args": [
+        8,
+        4,
+        1440
+      ]
+    },
+    {
+      "op": "SET_NODE",
+      "args": [
+        1,
+        4,
+        0
+      ]
+    },
+    {
+      "op": "SET_NODE2",
+      "args": [
+        1,
+        1,
+        0
+      ]
+    },
+    {
+      "op": "SET_NODE",
+      "args": [
+        2,
+        2,
+        1
+      ]
+    },
+    {
+      "op": "SET_NODE2",
+      "args": [
+        2,
+        100,
+        0
+      ]
+    },
+    {
+      "op": "SET_NODE",
+      "args": [
+        3,
+        2,
+        1
+      ]
+    },
+    {
+      "op": "SET_NODE2",
+      "args": [
+        3,
+        200,
+        0
+      ]
+    },
+    {
+      "op": "SET_NODE",
+      "args": [
+        4,
+        9,
+        1
+      ]
+    },
+    {
+      "op": "SET_NODE2",
+      "args": [
+        4,
+        0,
+        0
+      ]
+    },
+    {
+      "op": "SET_NODE",
+      "args": [
+        5,
+        9,
+        2
+      ]
+    },
+    {
+      "op": "SET_NODE2",
+      "args": [
+        5,
+        0,
+        0
+      ]
+    },
+    {
+      "op": "SET_EDGE",
+      "args": [
+        1,
+        1,
+        2
+      ]
+    },
+    {
+      "op": "SET_EDGE",
+      "args": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "op": "SET_EDGE",
+      "args": [
+        2,
+        1,
+        4
+      ]
+    },
+    {
+      "op": "SET_EDGE",
+      "args": [
+        3,
+        1,
+        5
+      ]
+    },
+    {
+      "op": "SET_EDGE",
+      "args": [
+        4,
+        1,
+        0
+      ]
+    },
+    {
+      "op": "SET_EDGE",
+      "args": [
+        5,
+        1,
+        0
+      ]
+    },
+    {
+      "op": "SET_START",
+      "args": [
+        1
+      ]
+    },
+    {
+      "op": "LOCK",
+      "args": []
+    }
+  ],
+  "actions": {
+    "default": 0,
+    "SUCCESS": 1,
+    "FAIL": 2,
+    "APPROVED": 3,
+    "REJECTED": 4,
+    "RETRY": 5
+  }
+}
