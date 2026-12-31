@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "flowmatic",
+  "main": "build/worker-dist/worker.mjs",
+  "compatibility_date": "2026-12-31",
+  "upload_source_maps": true,
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.05 }
+  },
+  "vars": {
+    "OPENAI_BASE_URL": "https://api.openai.com/v1"
+  }
+  // Secrets are not stored here. After the owner creates a Cloudflare account:
+  //   npx wrangler secret put OPENAI_API_KEY
+  // Local placeholder values belong in worker/.dev.vars, which is gitignored.
+}

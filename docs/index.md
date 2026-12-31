@@ -1,69 +1,55 @@
----
-layout: default
-title: "Home"
-nav_order: 1
----
+# Flowmatic
 
-# Pocket Flow
+Flowmatic is a small Kotlin runtime for action-based workflows. A node reads a shared store, runs compute, writes results, and returns an action. A flow follows those actions until an edge ends the run.
 
-A [100-line](https://github.com/the-pocket/PocketFlow/blob/main/pocketflow/__init__.py) minimalist LLM framework for *Agents, Task Decomposition, RAG, etc*.
+The same core compiles to the JVM for tests and services, and to JavaScript for Cloudflare Workers.
 
-- **Lightweight**: Just the core graph abstraction in 100 lines. ZERO dependencies, and vendor lock-in.
-- **Expressive**: Everything you love from larger frameworks—([Multi-](./design_pattern/multi_agent.html))[Agents](./design_pattern/agent.html), [Workflow](./design_pattern/workflow.html), [RAG](./design_pattern/rag.html), and more.  
-- **Agentic-Coding**: Intuitive enough for AI agents to help humans build complex LLM applications.
+- Source: [https://github.com/andylamgot/FlowMatic](https://github.com/andylamgot/FlowMatic)
+- Docs: [https://andylamgot.github.io/FlowMatic/](https://andylamgot.github.io/FlowMatic/)
 
-<div align="center">
-  <img src="https://github.com/the-pocket/.github/raw/main/assets/meme.jpg?raw=true" alt="Pocket Flow – 100-line minimalist LLM framework" width="400"/>
-</div>
+## Install
 
+Clone the repository and build with the Gradle wrapper. JDK 17 or newer is required.
 
-## Core Abstraction
+```bash
+git clone https://github.com/andylamgot/FlowMatic.git
+cd FlowMatic
+./gradlew :core:jvmTest :examples:jvmTest
+```
 
-We model the LLM workflow as a **Graph + Shared Store**:
+Depend on the `core` module from the other Gradle modules in this repository (`examples` and `worker`).
 
-- [Node](./core_abstraction/node.md) handles simple (LLM) tasks.
-- [Flow](./core_abstraction/flow.md) connects nodes through **Actions** (labeled edges).
-- [Shared Store](./core_abstraction/communication.md) enables communication between nodes within flows.
-- [Batch](./core_abstraction/batch.md) nodes/flows allow for data-intensive tasks.
-- [Async](./core_abstraction/async.md) nodes/flows allow waiting for asynchronous tasks.
-- [(Advanced) Parallel](./core_abstraction/parallel.md) nodes/flows handle I/O-bound tasks.
+## Quick start
 
-<div align="center">
-  <img src="https://github.com/the-pocket/.github/raw/main/assets/abstraction.png" alt="Pocket Flow – Core Abstraction" width="700"/>
-</div>
+```kotlin
+import io.flowmatic.Flow
+import io.flowmatic.Node
+import io.flowmatic.SharedStore
 
-## Design Pattern
+class HelloNode : Node() {
+    override fun prep(shared: SharedStore): Any? {
+        shared["message"] = "hello from Flowmatic"
+        return null
+    }
+}
 
-From there, it’s easy to implement popular design patterns:
+fun main() {
+    val shared = mutableMapOf<String, Any?>()
+    Flow(HelloNode()).run(shared)
+    println(shared["message"])
+}
+```
 
-- [Agent](./design_pattern/agent.md) autonomously makes decisions.
-- [Workflow](./design_pattern/workflow.md) chains multiple tasks into pipelines.
-- [RAG](./design_pattern/rag.md) integrates data retrieval with generation.
-- [Map Reduce](./design_pattern/mapreduce.md) splits data tasks into Map and Reduce steps.
-- [Structured Output](./design_pattern/structure.md) formats outputs consistently.
-- [(Advanced) Multi-Agents](./design_pattern/multi_agent.md) coordinate multiple agents.
+Compile and run the hello example:
 
-<div align="center">
-  <img src="https://github.com/the-pocket/.github/raw/main/assets/design.png" alt="Pocket Flow – Design Pattern" width="700"/>
-</div>
+```bash
+./gradlew :examples:runHello
+```
 
-## Utility Function
+## Design principles
 
-We **do not** provide built-in utilities. Instead, we offer *examples*—please *implement your own*:
-
-- [LLM Wrapper](./utility_function/llm.md)
-- [Viz and Debug](./utility_function/viz.md)
-- [Web Search](./utility_function/websearch.md)
-- [Chunking](./utility_function/chunking.md)
-- [Embedding](./utility_function/embedding.md)
-- [Vector Databases](./utility_function/vector.md)
-- [Text-to-Speech](./utility_function/text_to_speech.md)
-
-**Why not built-in?**: I believe it's a *bad practice* for vendor-specific APIs in a general framework:
-- *API Volatility*: Frequent changes lead to heavy maintenance for hardcoded APIs.
-- *Flexibility*: You may want to switch vendors, use fine-tuned models, or run them locally.
-- *Optimizations*: Prompt caching, batching, and streaming are easier without vendor lock-in.
-
-## Ready to build your Apps? 
-
-Check out [Agentic Coding Guidance](./guide.md), the fastest way to develop LLM projects with Pocket Flow!
+1. **Nodes stay small.** `prep` reads, `exec` computes, `post` writes and returns the next action.
+2. **Flows are graphs.** Successors are keyed by action. A missing successor ends the run.
+3. **JSON graphs compile at runtime.** Node types resolve through a registry; the process does not need a rebuild to load a new definition.
+4. **Runs are isolated.** Params and retry counters live on the run, so concurrent tenants can share one compiled flow.
+5. **Guardrails are on by default.** Each run has a timeout and a max-steps limit so cyclic graphs cannot run away.

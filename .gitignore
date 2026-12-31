@@ -1,87 +1,30 @@
-# OS generated files
+# OS
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
 Thumbs.db
 
-
-# IDE specific files
+# IDE
 .idea/
 .vscode/
+*.iml
 *.swp
-*.swo
 *~
 
-# Node
+# Gradle / Kotlin
+.gradle/
+**/build/
+.kotlin/
+local.properties
+
+# Node / Wrangler
 node_modules/
+.wrangler/
+.dev.vars
 npm-debug.log
-yarn-debug.log
-yarn-error.log
+worker/bundled/
+
+# MkDocs
+site/
+
+# Env
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-venv/
-ENV/
-
-# Logs and databases
-*.log
-*.sql
-*.sqlite
-
-# Build output
-dist/
-build/
-out/
-
-# Coverage reports
-coverage/
-.coverage
-.coverage.*
-htmlcov/
-
-# Misc
-*.bak
-*.tmp
-*.temp
-
-
-test.ipynb
-.pytest_cache/
-cookbook/pocketflow-multi-agent/.python-version
-
-
-# local
-uv.lock
-.python-version
-pyproject.toml
-usage.md
-cookbook/pocketflow-minimal-example/viz/flow_visualization.html
-cookbook/pocketflow-minimal-example/viz/flow_visualization.json
-.claude/
+.env.*

@@ -1,0 +1,48 @@
+site_name: Flowmatic
+site_description: Production Kotlin workflow runtime for Cloudflare
+site_url: https://andylamgot.github.io/FlowMatic/
+repo_url: https://github.com/andylamgot/FlowMatic
+repo_name: andylamgot/FlowMatic
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - search.suggest
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Core concepts: core-concepts.md
+  - JSON workflow schema: json-workflow.md
+  - Deploying on Cloudflare: cloudflare.md
+  - API reference: api.md
