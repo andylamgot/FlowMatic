@@ -30,6 +30,35 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
 
+  swift:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: SwiftyLab/setup-swift@v1.14.2
+        with:
+          swift-version: "6.0"
+      - name: Build and test Swift package
+        working-directory: swift
+        run: |
+          swift --version
+          swift build
+          swift test
+          swift run Hello
+          swift run Branching
+          swift run BatchMapReduce
+          swift run JsonWorkflow
+          swift run OnDeviceAgent
+      - name: Reject disallowed branding in Swift sources and docs
+        run: |
+          if grep -RInE 'PocketFlow|pocketflow|the-pocket' swift docs/swift.md; then
+            echo "Swift sources or docs mention a disallowed name"
+            exit 1
+          fi
+
   docs:
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,190 @@
+import Flowmatic
+import FlowmaticExamples
+import XCTest
+
+final class CompilerAndGuardrailTests: XCTestCase {
+    func testJsonCompilerBuildsRunnableFlowAndNullTargetEndsRun() async throws {
+        let compiled = try compiler().compile(
+            """
+            {"start_node_id":"primary_cloud_ai","nodes":[{"id":"primary_cloud_ai","type":"CloudLLM","model":"gpt-4o"},{"id":"local_backup_ai","type":"LocalLLM"}],"edges":[{"source":"primary_cloud_ai","action":"SUCCESS","target":null},{"source":"primary_cloud_ai","action":"FAIL","target":"local_backup_ai"},{"source":"local_backup_ai","action":"SUCCESS","target":null}]}
+            """
+        )
+        let shared = SharedStore(["prompt": "hello", "force_fail": true])
+        let last = try await compiled.flow.run(shared)
+        XCTAssertEqual(last, "SUCCESS")
+        XCTAssertEqual(shared.string("provider"), "local")
+        XCTAssertEqual((compiled.nodes["primary_cloud_ai"] as? CloudLLMNode)?.model, "gpt-4o")
+    }
+
+    func testJsonCompilerRejectsMissingStartDanglingEdgeAndUnknownType() throws {
+        let compiler = try compiler()
+
+        XCTAssertThrowsError(try compiler.compile(#"{"nodes":[{"id":"a","type":"Echo"}],"edges":[]}"#)) { error in
+            XCTAssertTrue((error as? WorkflowCompileError)?.message.contains("start_node_id") == true)
+        }
+
+        XCTAssertThrowsError(
+            try compiler.compile(#"{"start_node_id":"missing","nodes":[{"id":"a","type":"Echo"}],"edges":[]}"#)
+        ) { error in
+            XCTAssertTrue((error as? WorkflowCompileError)?.message.contains("does not match any node") == true)
+        }
+
+        XCTAssertThrowsError(
+            try compiler.compile(
+                #"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"edges":[{"source":"a","action":"SUCCESS","target":"ghost"}]}"#
+            )
+        ) { error in
+            XCTAssertTrue((error as? WorkflowCompileError)?.message.contains("Dangling edge") == true)
+        }
+
+        XCTAssertThrowsError(
+            try compiler.compile(#"{"start_node_id":"a","nodes":[{"id":"a","type":"Nope"}],"edges":[]}"#)
+        ) { error in
+            XCTAssertTrue((error as? WorkflowCompileError)?.message.contains("Unknown node type") == true)
+        }
+    }
+
+    func testCompilerRejectsDuplicateIdsEmptyNodesAndInvalidJson() throws {
+        let compiler = try compiler()
+        XCTAssertThrowsError(
+            try compiler.compile(#"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"},{"id":"a","type":"Echo"}]}"#)
+        ) { error in
+            XCTAssertTrue((error as? WorkflowCompileError)?.message.contains("Duplicate node id") == true)
+        }
+        XCTAssertThrowsError(
+            try compiler.compile(#"{"start_node_id":"a","nodes":[]}"#)
+        ) { error in
+            XCTAssertTrue((error as? WorkflowCompileError)?.message.contains("no nodes") == true)
+        }
+        XCTAssertThrowsError(try compiler.compile("{")) { error in
+            XCTAssertTrue((error as? WorkflowCompileError)?.message.contains("invalid") == true)
+        }
+    }
+
+    func testMaxStepsStopsCyclicFlow() async throws {
+        let loop = try AgainNode()
+        loop.on("again", loop)
+        let flow = try Flow(start: loop, limits: RunLimits(timeout: .seconds(5), maxSteps: 8))
+        do {
+            _ = try await flow.run(SharedStore())
+            XCTFail("expected max steps")
+        } catch let error as MaxStepsExceededError {
+            XCTAssertTrue(error.message.contains("maxSteps=8"))
+        }
+    }
+
+    func testTimeoutStopsSlowFlow() async throws {
+        let slow = try SlowLoopNode()
+        slow.on("again", slow)
+        let flow = try Flow(start: slow, limits: RunLimits(timeout: .milliseconds(50), maxSteps: 100))
+        do {
+            _ = try await flow.run(SharedStore())
+            XCTFail("expected timeout")
+        } catch is FlowTimeoutError {
+        }
+    }
+
+    func testBatchFlowAndParallelBatchFlowProcessItems() async throws {
+        let process = ProcessKeyNode(multiplier: 2, resultKey: "results")
+        let batch = try MultiplyBatchFlow(start: process)
+        let shared = SharedStore(["input": ["a": 1, "b": 2]])
+        try await batch.run(shared)
+        XCTAssertEqual(shared["results"] as? [String: Int], ["a": 2, "b": 4])
+
+        let asyncProcess = ProcessKeyNode(multiplier: 3, resultKey: "asyncResults")
+        let parallel = try MultiplyParallelBatchFlow(start: asyncProcess)
+        try await parallel.run(shared)
+        XCTAssertEqual(shared["asyncResults"] as? [String: Int], ["a": 3, "b": 6])
+    }
+
+    func testExamplesAndOnDeviceAgent() async throws {
+        let hello = try await runHello()
+        XCTAssertEqual(hello.string("message"), "hello from Flowmatic")
+
+        let branching = try await runBranching(initialScore: 40)
+        XCTAssertEqual(branching.string("result"), "pass")
+        XCTAssertEqual(branching.int("attempts"), 2)
+        XCTAssertEqual(branching.int("score"), 70)
+
+        let total = try await runMapReduce(values: Array(0...99))
+        XCTAssertEqual(total, (0...99).reduce(0, +))
+
+        let fallback = try await runJsonWorkflow(forceFail: true)
+        XCTAssertEqual(fallback.string("answer"), "local:ping")
+        let cloud = try await runJsonWorkflow(forceFail: false)
+        XCTAssertEqual(cloud.string("answer"), "cloud:gpt-4o:ping")
+
+        let onDevice = try await runOnDeviceAgent(prompt: "hello")
+        XCTAssertEqual(onDevice.string("answer"), "on-device:hello")
+        XCTAssertEqual(onDevice.string("status"), "done")
+    }
+}
+
+private final class AgainNode: Node, @unchecked Sendable {
+
+    override func post(
+        _ shared: SharedStore,
+        prepRes: (any Sendable)?,
+        execRes: (any Sendable)?
+    ) async throws -> String? {
+        "again"
+    }
+}
+
+private final class SlowLoopNode: Node, @unchecked Sendable {
+
+    override func exec(_ prepRes: (any Sendable)?) async throws -> (any Sendable)? {
+        try await Task.sleep(for: .milliseconds(200))
+        return "ok"
+    }
+
+    override func post(
+        _ shared: SharedStore,
+        prepRes: (any Sendable)?,
+        execRes: (any Sendable)?
+    ) async throws -> String? {
+        "again"
+    }
+}
+
+private final class ProcessKeyNode: Node, @unchecked Sendable {
+    let multiplier: Int
+    let resultKey: String
+
+    init(multiplier: Int, resultKey: String) {
+        self.multiplier = multiplier
+        self.resultKey = resultKey
+        try! super.init()
+    }
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        let key = params["key"] as! String
+        let input = shared["input"] as! [String: Int]
+        var results = shared[resultKey] as? [String: Int] ?? [:]
+        results[key] = input[key]! * multiplier
+        shared[resultKey] = results
+        return nil
+    }
+}
+
+private final class MultiplyBatchFlow: BatchFlow, @unchecked Sendable {
+    override init(start: Node?, limits: RunLimits = .default) throws {
+        try super.init(start: start, limits: limits)
+    }
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        let input = shared["input"] as! [String: Int]
+        return BatchList(input.keys.map { Params(["key": $0]) })
+    }
+}
+
+private final class MultiplyParallelBatchFlow: ParallelBatchFlow, @unchecked Sendable {
+    override init(start: Node?, limits: RunLimits = .default) throws {
+        try super.init(start: start, limits: limits)
+    }
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        let input = shared["input"] as! [String: Int]
+        return BatchList(input.keys.map { Params(["key": $0]) })
+    }
+}
