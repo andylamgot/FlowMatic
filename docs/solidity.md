@@ -38,7 +38,7 @@ Status codes: none 0, running 1, waiting 2, done 3, failed 4, max steps 5, timeo
 
 1. Anyone may `registerWorkflow`. The caller becomes the workflow owner.
 2. The owner calls `lockWorkflow`. Runs cannot start until the graph is locked.
-3. `startRun` creates an isolated run and executes up to `maxStepsPerTx` nodes. If `allowPublicStart` is false, only the owner may start.
+3. `depositToken` credits ERC-20 inventory to one workflow. `startRun` creates an isolated run and executes up to `maxStepsPerTx` nodes. If `allowPublicStart` is false, only the owner may start.
 4. `step` continues a run that stopped at the per-transaction budget. Anyone may crank a running workflow.
 5. `approve` / `reject` resume an approval node. `fulfill` resumes an agent node.
 6. `expire` closes a running or waiting run after `timeoutSeconds`.
@@ -68,7 +68,7 @@ forge test --gas-report
 
 ## Security
 
-- **Run isolation.** Shared slots, retry counters, approval bits, and native escrow live on the `runId`. `TransferNative` spends only that run's `startRun` value. Unspent escrow returns to the starter when the run ends. If the starter rejects the refund, `claimRefund` pays it later. ERC-20 balances still sit on the engine and are shared by every workflow registered there.
+- **Run isolation.** Shared slots, retry counters, approval bits, and native escrow live on the `runId`. `TransferNative` spends only that run's `startRun` value. Unspent escrow returns to the starter when the run ends. If the starter rejects the refund, `claimRefund` pays it later. `TransferERC20` spends only that workflow's deposited token inventory.
 - **Reentrancy.** `startRun`, `step`, `approve`, `reject`, `fulfill`, `expire`, and `claimRefund` take a lock. View reads stay open so a payout recipient can inspect the run. Tests cover a receiver, an ERC-20, and an adapter that try to re-enter `step`.
 - **Checks-effects-interactions.** The run lock is taken before node execution. External calls happen only inside transfer and adapter nodes. A failed call becomes `RETRY` or `FAIL` and does not leave a half-finished successor.
 - **Access control.** Only the workflow owner can lock the graph. Approval and agent callbacks check the configured addresses. Public start is off unless the owner enables it at registration.
@@ -84,7 +84,7 @@ Use the same JSON graph on Signum and on an EVM chain when the node types have a
 
 ## Limits
 
-- One engine holds many workflows and runs. It is not a clone-per-workflow factory. ERC-20 inventory is shared; fund a separate engine when token treasuries must stay apart.
+- One engine holds many workflows and runs. It is not a clone-per-workflow factory. Token inventory is per workflow, so two runs of the same workflow share that workflow's deposit.
 - Shared state is sixteen integer slots, not a free-form map.
 - `via_ir` is on because `registerWorkflow` takes nested calldata structs.
 - This repository does not deploy the engine.

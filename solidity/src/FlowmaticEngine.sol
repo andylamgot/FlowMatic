@@ -36,6 +36,7 @@ contract FlowmaticEngine {
     event SharedWritten(uint256 indexed runId, uint8 indexed slot, uint256 value);
     event NativeTransferred(uint256 indexed runId, address indexed to, uint256 amount);
     event TokenTransferred(uint256 indexed runId, address indexed token, address indexed to, uint256 amount);
+    event TokenDeposited(uint256 indexed workflowId, address indexed token, address indexed from, uint256 amount);
     event RunFinished(uint256 indexed runId, uint8 status, uint8 lastAction, uint32 steps);
     event EscrowRefunded(uint256 indexed runId, address indexed starter, uint256 amount);
     event EscrowClaimable(uint256 indexed runId, address indexed starter, uint256 amount);
@@ -50,6 +51,7 @@ contract FlowmaticEngine {
     mapping(uint256 => T.Run) private _runs;
     mapping(uint256 => mapping(uint8 => uint256)) private _shared;
     mapping(uint256 => mapping(uint16 => mapping(address => bool))) private _approved;
+    mapping(uint256 => mapping(address => uint256)) private _tokenInventory;
 
     uint256 private _locked = 1;
 
@@ -103,6 +105,15 @@ contract FlowmaticEngine {
             abi.encode(nodes, edges, startNode, maxSteps, maxStepsPerTx, timeoutSeconds, allowPublicStart)
         );
         emit WorkflowRegistered(workflowId, msg.sender, wf.graphHash);
+    }
+
+    function depositToken(uint256 workflowId, address token, uint256 amount) external nonReentrant {
+        T.Workflow storage wf = _workflows[workflowId];
+        if (wf.owner == address(0)) revert WorkflowMissing();
+        if (token == address(0) || amount == 0) revert InvalidGraph();
+        if (!_safeTransferFrom(token, msg.sender, address(this), amount)) revert TransferFailed();
+        _tokenInventory[workflowId][token] += amount;
+        emit TokenDeposited(workflowId, token, msg.sender, amount);
     }
 
     function lockWorkflow(uint256 workflowId) external {
@@ -221,6 +232,10 @@ contract FlowmaticEngine {
 
     function getShared(uint256 runId, uint8 slot) external view returns (uint256) {
         return _shared[runId][slot];
+    }
+
+    function getTokenInventory(uint256 workflowId, address token) external view returns (uint256) {
+        return _tokenInventory[workflowId][token];
     }
 
     function _storeNode(uint256 workflowId, uint16 index, T.NodeDef calldata def) private {
@@ -392,7 +407,13 @@ contract FlowmaticEngine {
     function _transferErc20(uint256 runId, T.Node storage node) private returns (uint8) {
         T.Run storage run = _runs[runId];
         address to = node.account == address(0) ? run.starter : node.account;
+        uint256 inventory = _tokenInventory[run.workflowId][node.token];
+        if (node.amount == 0 || inventory < node.amount) {
+            return _retryOrFail(run, node);
+        }
+        _tokenInventory[run.workflowId][node.token] = inventory - node.amount;
         if (!_safeTransfer(node.token, to, node.amount)) {
+            _tokenInventory[run.workflowId][node.token] += node.amount;
             return _retryOrFail(run, node);
         }
         emit TokenTransferred(runId, node.token, to, node.amount);
@@ -440,6 +461,15 @@ contract FlowmaticEngine {
 
     function _safeTransfer(address token, address to, uint256 amount) private returns (bool) {
         (bool ok, bytes memory data) = token.call(abi.encodeWithSelector(0xa9059cbb, to, amount));
+        return _tokenCallOk(ok, data);
+    }
+
+    function _safeTransferFrom(address token, address from, address to, uint256 amount) private returns (bool) {
+        (bool ok, bytes memory data) = token.call(abi.encodeWithSelector(0x23b872dd, from, to, amount));
+        return _tokenCallOk(ok, data);
+    }
+
+    function _tokenCallOk(bool ok, bytes memory data) private pure returns (bool) {
         if (!ok) return false;
         if (data.length == 0) return true;
         if (data.length < 32) return false;

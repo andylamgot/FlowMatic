@@ -128,12 +128,13 @@ contract FlowmaticEngineTest is Test {
 
     function test_erc20Transfer() public {
         MockERC20 token = new MockERC20();
-        token.mint(address(engine), 1_000 ether);
+        token.mint(owner, 1_000 ether);
         T.NodeDef[] memory nodes = new T.NodeDef[](1);
         nodes[0] = _transferErc20(address(token), alice, 10 ether);
         T.EdgeDef[] memory edges = new T.EdgeDef[](1);
         edges[0] = T.EdgeDef(1, T.ACT_SUCCESS, 0);
         uint256 wf = _register(nodes, edges, 1, 8, 8, 1 days, true);
+        _deposit(wf, address(token), 10 ether);
         vm.prank(alice);
         engine.startRun(wf);
         assertEq(token.balanceOf(alice), 10 ether);
@@ -142,12 +143,13 @@ contract FlowmaticEngineTest is Test {
     function test_silentErc20StillSucceeds() public {
         MockERC20 token = new MockERC20();
         token.setSilent(true);
-        token.mint(address(engine), 5 ether);
+        token.mint(owner, 5 ether);
         T.NodeDef[] memory nodes = new T.NodeDef[](1);
         nodes[0] = _transferErc20(address(token), alice, 1 ether);
         T.EdgeDef[] memory edges = new T.EdgeDef[](1);
         edges[0] = T.EdgeDef(1, T.ACT_SUCCESS, 0);
         uint256 wf = _register(nodes, edges, 1, 4, 4, 1 days, true);
+        _deposit(wf, address(token), 1 ether);
         vm.prank(alice);
         uint256 runId = engine.startRun(wf);
         assertEq(engine.getRun(runId).status, T.ST_DONE);
@@ -281,13 +283,17 @@ contract FlowmaticEngineTest is Test {
 
     function test_reentrantErc20Blocked() public {
         ReentrantERC20 token = new ReentrantERC20();
-        token.mint(address(engine), 5 ether);
+        token.mint(owner, 5 ether);
         T.NodeDef[] memory nodes = new T.NodeDef[](1);
         nodes[0] = _transferErc20(address(token), alice, 1 ether);
         T.EdgeDef[] memory edges = new T.EdgeDef[](2);
         edges[0] = T.EdgeDef(1, T.ACT_SUCCESS, 0);
         edges[1] = T.EdgeDef(1, T.ACT_FAIL, 0);
         uint256 wf = _register(nodes, edges, 1, 4, 4, 1 days, true);
+        vm.startPrank(owner);
+        token.approve(address(engine), 1 ether);
+        engine.depositToken(wf, address(token), 1 ether);
+        vm.stopPrank();
         token.arm(engine, 1);
         vm.prank(alice);
         uint256 runId = engine.startRun(wf);
@@ -564,6 +570,35 @@ contract FlowmaticEngineTest is Test {
         edges[0] = T.EdgeDef(1, T.ACT_SUCCESS, 2);
         edges[1] = T.EdgeDef(2, T.ACT_SUCCESS, 0);
         return _register(nodes, edges, 1, 8, 8, 1 days, false);
+    }
+
+    function test_publicWorkflowCannotDrainOtherWorkflowTokens() public {
+        MockERC20 token = new MockERC20();
+        token.mint(owner, 9 ether);
+        T.NodeDef[] memory funded = new T.NodeDef[](1);
+        funded[0] = _nop();
+        T.EdgeDef[] memory noEdges = new T.EdgeDef[](0);
+        uint256 fundedWf = _register(funded, noEdges, 1, 4, 4, 1 days, false);
+        _deposit(fundedWf, address(token), 9 ether);
+
+        T.NodeDef[] memory drain = new T.NodeDef[](1);
+        drain[0] = _transferErc20(address(token), bob, 9 ether);
+        T.EdgeDef[] memory edges = new T.EdgeDef[](1);
+        edges[0] = T.EdgeDef(1, T.ACT_FAIL, 0);
+        uint256 drainWf = _register(drain, edges, 1, 4, 4, 1 days, true);
+        vm.prank(bob);
+        uint256 runId = engine.startRun(drainWf);
+        assertEq(engine.getRun(runId).status, T.ST_FAILED);
+        assertEq(token.balanceOf(bob), 0);
+        assertEq(engine.getTokenInventory(fundedWf, address(token)), 9 ether);
+        assertEq(token.balanceOf(address(engine)), 9 ether);
+    }
+
+    function _deposit(uint256 workflowId, address token, uint256 amount) internal {
+        vm.startPrank(owner);
+        MockERC20(token).approve(address(engine), amount);
+        engine.depositToken(workflowId, token, amount);
+        vm.stopPrank();
     }
 
     function _register(

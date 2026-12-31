@@ -17,9 +17,25 @@ contract MockERC20 {
         balanceOf[to] += amount;
     }
 
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        return true;
+    }
+
     function transfer(address to, uint256 amount) external returns (bool) {
-        if (balanceOf[msg.sender] < amount) return false;
-        balanceOf[msg.sender] -= amount;
+        return _transfer(msg.sender, to, amount);
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        uint256 allowed = allowance[from][msg.sender];
+        if (allowed < amount) return false;
+        allowance[from][msg.sender] = allowed - amount;
+        return _transfer(from, to, amount);
+    }
+
+    function _transfer(address from, address to, uint256 amount) private returns (bool) {
+        if (balanceOf[from] < amount) return false;
+        balanceOf[from] -= amount;
         balanceOf[to] += amount;
         if (silent) {
             assembly {
