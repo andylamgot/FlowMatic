@@ -200,32 +200,26 @@ contract FlowmaticEngine {
     }
 
     function getWorkflow(uint256 workflowId) external view returns (T.Workflow memory) {
-        _requireIdle();
         return _workflows[workflowId];
     }
 
     function getNode(uint256 workflowId, uint16 nodeIndex) external view returns (T.Node memory) {
-        _requireIdle();
         return _nodes[workflowId][nodeIndex];
     }
 
     function getApprovers(uint256 workflowId, uint16 nodeIndex) external view returns (address[] memory) {
-        _requireIdle();
         return _approvers[workflowId][nodeIndex];
     }
 
     function getEdges(uint256 workflowId) external view returns (T.EdgeDef[] memory) {
-        _requireIdle();
         return _edges[workflowId];
     }
 
     function getRun(uint256 runId) external view returns (T.Run memory) {
-        _requireIdle();
         return _runs[runId];
     }
 
     function getShared(uint256 runId, uint8 slot) external view returns (uint256) {
-        _requireIdle();
         return _shared[runId][slot];
     }
 
@@ -491,10 +485,6 @@ contract FlowmaticEngine {
             return;
         }
         emit EscrowRefunded(runId, run.starter, refund);
-    }
-
-    function _requireIdle() private view {
-        if (_locked != 1) revert Reentrant();
     }
 
     function _requireOwner(uint256 workflowId) private view returns (T.Workflow storage wf) {

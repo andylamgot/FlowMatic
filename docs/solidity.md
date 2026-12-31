@@ -69,7 +69,7 @@ forge test --gas-report
 ## Security
 
 - **Run isolation.** Shared slots, retry counters, approval bits, and native escrow live on the `runId`. `TransferNative` spends only that run's `startRun` value. Unspent escrow returns to the starter when the run ends. If the starter rejects the refund, `claimRefund` pays it later. ERC-20 balances still sit on the engine and are shared by every workflow registered there.
-- **Reentrancy.** `startRun`, `step`, `approve`, `reject`, `fulfill`, and `expire` take a lock. Tests cover a receiver, an ERC-20, and an adapter that try to re-enter `step`.
+- **Reentrancy.** `startRun`, `step`, `approve`, `reject`, `fulfill`, `expire`, and `claimRefund` take a lock. View reads stay open so a payout recipient can inspect the run. Tests cover a receiver, an ERC-20, and an adapter that try to re-enter `step`.
 - **Checks-effects-interactions.** The run lock is taken before node execution. External calls happen only inside transfer and adapter nodes. A failed call becomes `RETRY` or `FAIL` and does not leave a half-finished successor.
 - **Access control.** Only the workflow owner can lock the graph. Approval and agent callbacks check the configured addresses. Public start is off unless the owner enables it at registration.
 - **Gas bounds.** `maxSteps` stops a cycle. `maxStepsPerTx` stops one transaction from walking the whole graph. `timeoutSeconds` stops a waiting run that never resumes.

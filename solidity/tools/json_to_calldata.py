@@ -99,17 +99,29 @@ def convert(definition: dict) -> dict:
         index[node_id] = i + 1
         ids.append(node_id)
         approvers = [as_addr(a) for a in spec.get("approvers", [])]
+        type_code = TYPE_CODES[node_type]
+        slot = as_int(spec.get("slot"), 0)
+        amount_default = spec.get("arg0") if node_type in (
+            "Store",
+            "Add",
+            "TransferNative",
+            "SendNative",
+            "SendSigna",
+            "TransferERC20",
+            "SendToken",
+        ) else 0
+        min_default = spec.get("arg0") if node_type in ("CheckGe", "CheckValue", "CheckAmount") else 0
         encoded_nodes.append(
             (
-                TYPE_CODES[node_type],
+                type_code,
                 as_int(spec.get("max_retries"), 1),
-                as_int(spec.get("slot", spec.get("arg0")), 0),
-                as_int(spec.get("threshold"), 1 if TYPE_CODES[node_type] == 9 else 0),
+                slot,
+                as_int(spec.get("threshold"), 1 if type_code == 9 else 0),
                 as_addr(spec.get("adapter")),
                 as_addr(spec.get("token", spec.get("asset"))),
                 as_addr(spec.get("account", spec.get("recipient", spec.get("fulfiller", spec.get("arg1"))))),
-                as_int(spec.get("amount", spec.get("value", spec.get("arg0") if node_type in ("Store", "Add", "TransferNative", "SendNative", "SendSigna", "TransferERC20", "SendToken") else 0)), 0),
-                as_int(spec.get("min_value", spec.get("minimum", spec.get("arg0") if node_type in ("CheckGe", "CheckValue", "CheckAmount") else 0)), 0),
+                as_int(spec.get("amount", spec.get("value", amount_default)), 0),
+                as_int(spec.get("min_value", spec.get("minimum", min_default)), 0),
                 approvers,
             )
         )
@@ -143,8 +155,16 @@ def convert(definition: dict) -> dict:
 
     max_steps = as_int(definition.get("max_steps"), 1000)
     max_steps_per_tx = as_int(definition.get("max_steps_per_tx"), 8)
-    timeout_seconds = as_int(definition.get("timeout_seconds"), 86400)
-    allow_public = bool(definition.get("allow_public_start", False))
+    if "timeout_seconds" in definition:
+        timeout_seconds = as_int(definition.get("timeout_seconds"), 86400)
+    elif "timeout_ms" in definition:
+        timeout_ms = as_int(definition.get("timeout_ms"), 0)
+        timeout_seconds = max(1, (timeout_ms + 999) // 1000)
+    else:
+        timeout_seconds = 86400
+    allow_public = definition.get("allow_public_start", False)
+    if not isinstance(allow_public, bool):
+        fail("allow_public_start must be a boolean")
 
     encoded = encode(
         [f"{NODE_TUPLE}[]", f"{EDGE_TUPLE}[]", "uint16", "uint32", "uint16", "uint64", "bool"],

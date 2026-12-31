@@ -6,6 +6,7 @@ import {FlowmaticEngine} from "../src/FlowmaticEngine.sol";
 import {FlowmaticTypes as T} from "../src/FlowmaticTypes.sol";
 import {MockERC20} from "../src/mocks/MockERC20.sol";
 import {ReentrantReceiver} from "../src/mocks/ReentrantReceiver.sol";
+import {ViewReadingReceiver} from "../src/mocks/ViewReadingReceiver.sol";
 import {ReentrantERC20} from "../src/mocks/ReentrantERC20.sol";
 import {StoreAdapter} from "../src/nodes/StoreAdapter.sol";
 import {ReenteringAdapter} from "../src/nodes/ReenteringAdapter.sol";
@@ -515,6 +516,22 @@ contract FlowmaticEngineTest is Test {
         vm.prank(owner);
         uint256 b = engine.registerWorkflow(nodes, edges, 1, 4, 4, 1 days, true);
         assertTrue(engine.getWorkflow(a).graphHash != engine.getWorkflow(b).graphHash);
+    }
+
+    function test_payoutAllowsRecipientView() public {
+        ViewReadingReceiver receiver = new ViewReadingReceiver();
+        T.NodeDef[] memory nodes = new T.NodeDef[](1);
+        nodes[0] = _transferNative(address(receiver), 1 ether);
+        T.EdgeDef[] memory edges = new T.EdgeDef[](2);
+        edges[0] = T.EdgeDef(1, T.ACT_SUCCESS, 0);
+        edges[1] = T.EdgeDef(1, T.ACT_FAIL, 0);
+        uint256 wf = _register(nodes, edges, 1, 4, 4, 1 days, true);
+        receiver.arm(engine, 1);
+        vm.prank(alice);
+        uint256 runId = engine.startRun{value: 1 ether}(wf);
+        assertEq(engine.getRun(runId).status, T.ST_DONE);
+        assertEq(address(receiver).balance, 1 ether);
+        assertTrue(receiver.sawRun());
     }
 
     function test_invalidGraphRejected() public {
