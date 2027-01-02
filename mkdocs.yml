@@ -44,6 +44,7 @@ nav:
   - Home: index.md
   - Core concepts: core-concepts.md
   - JSON workflow schema: json-workflow.md
+  - Cookbook: cookbook.md
   - Deploying on Cloudflare: cloudflare.md
   - Smart contracts (Signum SmartC): smartc.md
   - API reference: api.md

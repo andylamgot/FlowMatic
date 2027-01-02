@@ -5,7 +5,11 @@ Flowmatic is a small Kotlin runtime for action-based workflows. A node reads a s
 The same core compiles to the JVM for tests and services, and to JavaScript for Cloudflare Workers. A separate SmartC runtime in `smartc/` runs a fixed-size graph as a Signum smart contract.
 
 - Source: [https://github.com/andylamgot/FlowMatic](https://github.com/andylamgot/FlowMatic)
-- Docs: [https://andylamgot.github.io/FlowMatic/](https://andylamgot.github.io/FlowMatic/)
+- Docs in this repository: [docs/](https://github.com/andylamgot/FlowMatic/tree/main/docs)
+
+GitHub Pages is not enabled on the repository. The previously advertised Pages URL returned HTTP 404 on 2027-01-02.
+
+![Flowmatic architecture](assets/architecture.svg)
 
 ## Install
 
@@ -14,10 +18,10 @@ Clone the repository and build with the Gradle wrapper. JDK 17 or newer is requi
 ```bash
 git clone https://github.com/andylamgot/FlowMatic.git
 cd FlowMatic
-./gradlew :core:jvmTest :examples:jvmTest
+./gradlew :core:jvmTest :examples:jvmTest :cookbook:jvmTest
 ```
 
-Depend on the `core` module from the other Gradle modules in this repository (`examples` and `worker`).
+Depend on the `core` module from the other Gradle modules in this repository (`examples`, `cookbook`, and `worker`).
 
 ## Quick start
 
@@ -44,6 +48,7 @@ Compile and run the hello example:
 
 ```bash
 ./gradlew :examples:runHello
+./gradlew :cookbook:runHello
 ```
 
 ## Design principles
@@ -53,3 +58,7 @@ Compile and run the hello example:
 3. **JSON graphs compile at runtime.** Node types resolve through a registry; the process does not need a rebuild to load a new definition.
 4. **Runs are isolated.** Params and retry counters live on the run, so concurrent tenants can share one compiled flow.
 5. **Guardrails are on by default.** Each run has a timeout and a max-steps limit so cyclic graphs cannot run away.
+
+## Cookbook
+
+Built with Flowmatic: real product patterns. See [Cookbook](cookbook.md).

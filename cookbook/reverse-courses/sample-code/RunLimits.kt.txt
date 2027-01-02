@@ -1,0 +1,4 @@
+data class RunLimits(
+    val timeoutSeconds: Int = 30,
+    val maxSteps: Int = 1000,
+)

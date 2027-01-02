@@ -15,5 +15,6 @@ rootProject.name = "flowmatic"
 
 include("core")
 include("examples")
+include("cookbook")
 include("worker")
 

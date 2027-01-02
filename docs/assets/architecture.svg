@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 420" role="img" aria-labelledby="title desc">
+  <title id="title">Flowmatic architecture</title>
+  <desc id="desc">A node runs prep, exec, and post, returns an action, and a flow follows that edge until it ends. JSON graphs compile at runtime. The same core runs on the JVM, in a Cloudflare Worker, and as an optional Signum SmartC contract.</desc>
+  <rect width="1100" height="420" rx="24" fill="#042f2e"/>
+  <text x="40" y="48" fill="#f0fdfa" font-family="ui-sans-serif, system-ui, sans-serif" font-size="24" font-weight="700">How a run moves</text>
+  <g font-family="ui-sans-serif, system-ui, sans-serif">
+    <rect x="40" y="80" width="200" height="88" rx="16" fill="#115e59"/>
+    <text x="140" y="118" text-anchor="middle" fill="#ccfbf1" font-size="18">prep</text>
+    <text x="140" y="144" text-anchor="middle" fill="#99f6e4" font-size="14">read shared store</text>
+    <rect x="280" y="80" width="200" height="88" rx="16" fill="#0f766e"/>
+    <text x="380" y="118" text-anchor="middle" fill="#ccfbf1" font-size="18">exec</text>
+    <text x="380" y="144" text-anchor="middle" fill="#99f6e4" font-size="14">compute, retry</text>
+    <rect x="520" y="80" width="200" height="88" rx="16" fill="#0e7490"/>
+    <text x="620" y="118" text-anchor="middle" fill="#cffafe" font-size="18">post</text>
+    <text x="620" y="144" text-anchor="middle" fill="#a5f3fc" font-size="14">write, return action</text>
+    <rect x="760" y="80" width="300" height="88" rx="16" fill="#155e75"/>
+    <text x="910" y="118" text-anchor="middle" fill="#cffafe" font-size="18">flow</text>
+    <text x="910" y="144" text-anchor="middle" fill="#a5f3fc" font-size="14">follow action edge or stop</text>
+    <path d="M240 124h40M480 124h40M720 124h40" stroke="#5eead4" stroke-width="4"/>
+    <rect x="40" y="220" width="320" height="150" rx="16" fill="#134e4a"/>
+    <text x="200" y="258" text-anchor="middle" fill="#f0fdfa" font-size="18">Kotlin core</text>
+    <text x="200" y="290" text-anchor="middle" fill="#99f6e4" font-size="14">JVM services and tests</text>
+    <text x="200" y="314" text-anchor="middle" fill="#99f6e4" font-size="14">JS for Cloudflare Workers</text>
+    <text x="200" y="338" text-anchor="middle" fill="#99f6e4" font-size="14">JSON compiler, no rebuild</text>
+    <rect x="390" y="220" width="320" height="150" rx="16" fill="#164e63"/>
+    <text x="550" y="258" text-anchor="middle" fill="#f0fdfa" font-size="18">Per-run isolation</text>
+    <text x="550" y="290" text-anchor="middle" fill="#a5f3fc" font-size="14">params and retries stay on the run</text>
+    <text x="550" y="314" text-anchor="middle" fill="#a5f3fc" font-size="14">tenants share one compiled graph</text>
+    <text x="550" y="338" text-anchor="middle" fill="#a5f3fc" font-size="14">timeout + maxSteps by default</text>
+    <rect x="740" y="220" width="320" height="150" rx="16" fill="#155e75"/>
+    <text x="900" y="258" text-anchor="middle" fill="#f0fdfa" font-size="18">Optional on-chain</text>
+    <text x="900" y="290" text-anchor="middle" fill="#a5f3fc" font-size="14">smartc/ Signum SmartC runtime</text>
+    <text x="900" y="314" text-anchor="middle" fill="#a5f3fc" font-size="14">same JSON graph shape</text>
+    <text x="900" y="338" text-anchor="middle" fill="#a5f3fc" font-size="14">this repo does not deploy</text>
+  </g>
+</svg>
