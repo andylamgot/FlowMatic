@@ -1,6 +1,6 @@
 # Flowmatic SmartC
 
-SmartC runtime for running a Flowmatic workflow as a Signum smart contract.
+SmartC runtime for running a Flowmatic workflow as a Signum smart contract. Source lives in `onchain/signum-smartc/`.
 
 - Runtime template: `src/flowmatic.smart.c`
 - Examples: `examples/approval.smart.c`, `examples/branching.smart.c`, `examples/cycle.smart.c`

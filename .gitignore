@@ -28,3 +28,10 @@ site/
 # Env
 .env
 .env.*
+
+# Foundry
+onchain/evm-solidity/out/
+onchain/evm-solidity/cache/
+onchain/evm-solidity/broadcast/
+onchain/evm-solidity/lib/
+onchain/evm-solidity/tools/__pycache__/

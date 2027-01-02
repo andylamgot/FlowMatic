@@ -1,0 +1,12 @@
+{
+  "start_node_id": "loop",
+  "max_steps": 3,
+  "max_steps_per_tx": 8,
+  "timeout_seconds": 86400,
+  "nodes": [
+    {"id": "loop", "type": "Nop"}
+  ],
+  "edges": [
+    {"source": "loop", "action": "SUCCESS", "target": "loop"}
+  ]
+}

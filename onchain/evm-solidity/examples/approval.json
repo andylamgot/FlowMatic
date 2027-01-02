@@ -1,0 +1,31 @@
+{
+  "start_node_id": "check_payment",
+  "allow_public_start": true,
+  "max_steps": 8,
+  "max_steps_per_tx": 4,
+  "timeout_seconds": 86400,
+  "nodes": [
+    {"id": "check_payment", "type": "CheckValue", "min_value": 1000000000000000000},
+    {
+      "id": "wait_approvers",
+      "type": "Approve",
+      "threshold": 2,
+      "approvers": [
+        "0x00000000000000000000000000000000000000a1",
+        "0x00000000000000000000000000000000000000b2",
+        "0x00000000000000000000000000000000000000c3"
+      ]
+    },
+    {"id": "payout", "type": "TransferNative", "amount": 250000000000000000, "account": "0x0000000000000000000000000000000000000000", "max_retries": 2},
+    {"id": "store_ok", "type": "Store", "slot": 0, "amount": 1}
+  ],
+  "edges": [
+    {"source": "check_payment", "action": "SUCCESS", "target": "wait_approvers"},
+    {"source": "check_payment", "action": "FAIL", "target": null},
+    {"source": "wait_approvers", "action": "APPROVED", "target": "payout"},
+    {"source": "wait_approvers", "action": "REJECTED", "target": null},
+    {"source": "payout", "action": "SUCCESS", "target": "store_ok"},
+    {"source": "payout", "action": "FAIL", "target": null},
+    {"source": "store_ok", "action": "SUCCESS", "target": null}
+  ]
+}
