@@ -139,6 +139,40 @@ final class CompilerAndGuardrailTests: XCTestCase {
         XCTAssertEqual(overflowSteps.limits.maxSteps, 1000)
     }
 
+    func testNodeSpecHelpersMatchKotlinPrimitiveAccess() throws {
+        let registry = NodeRegistry()
+        try registry.register("Capture") { spec in
+            try FieldCaptureNode(spec: spec)
+        }
+        let compiler = WorkflowCompiler(registry: registry)
+
+        let fractional = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Capture","n":1.0}]}"#
+        )
+        let fractionalNode = fractional.nodes["a"] as? FieldCaptureNode
+        XCTAssertNil(fractionalNode?.nInt)
+        XCTAssertEqual(fractionalNode?.nText, "1.0")
+
+        let numericString = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Capture","n":"1","max_retries":"3"}]}"#
+        )
+        let stringNode = numericString.nodes["a"] as? FieldCaptureNode
+        XCTAssertEqual(stringNode?.nInt, 1)
+        XCTAssertEqual(stringNode?.retries, 3)
+
+        let numericModel = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Capture","model":4}]}"#
+        )
+        XCTAssertEqual((numericModel.nodes["a"] as? FieldCaptureNode)?.model, "4")
+    }
+
+    func testBatchNodeExpandsSetPrep() async throws {
+        let node = try SetBatchNode()
+        let shared = SharedStore()
+        try await node.run(shared)
+        XCTAssertEqual(Set(shared["results"] as? [String] ?? []), Set(["a", "b", "c"]))
+    }
+
     func testMaxStepsStopsCyclicFlow() async throws {
         let loop = try AgainNode()
         loop.on("again", loop)
@@ -195,6 +229,41 @@ final class CompilerAndGuardrailTests: XCTestCase {
         let onDevice = try await runOnDeviceAgent(prompt: "hello")
         XCTAssertEqual(onDevice.string("answer"), "on-device:hello")
         XCTAssertEqual(onDevice.string("status"), "done")
+    }
+}
+
+private final class FieldCaptureNode: Node, @unchecked Sendable {
+    let nInt: Int?
+    let nText: String?
+    let retries: Int?
+    let model: String?
+
+    init(spec: NodeSpec) throws {
+        self.nInt = spec.int("n")
+        self.nText = spec.string("n")
+        self.retries = spec.int("max_retries")
+        self.model = spec.string("model")
+        try super.init()
+    }
+}
+
+private final class SetBatchNode: BatchNode, @unchecked Sendable {
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        Set(["a", "b", "c"])
+    }
+
+    override func exec(_ prepRes: (any Sendable)?) async throws -> (any Sendable)? {
+        prepRes as? String
+    }
+
+    override func post(
+        _ shared: SharedStore,
+        prepRes: (any Sendable)?,
+        execRes: (any Sendable)?
+    ) async throws -> String? {
+        let results = execRes as? BatchResults
+        shared["results"] = results?.compactMap { $0 as? String } ?? []
+        return nil
     }
 }
 

@@ -2,19 +2,30 @@ public struct NodeSpec: Sendable {
     public let id: String
     public let type: String
     public let fields: [String: JSONValue]
+    private let primitiveContent: [String: String]
 
-    public init(id: String, type: String, fields: [String: JSONValue] = [:]) {
+    public init(
+        id: String,
+        type: String,
+        fields: [String: JSONValue] = [:],
+        primitiveContent: [String: String] = [:]
+    ) {
         self.id = id
         self.type = type
         self.fields = fields
+        self.primitiveContent = primitiveContent
     }
 
     public func string(_ key: String) -> String? {
-        fields[key]?.stringValue
+        if let text = primitiveContent[key] {
+            return text
+        }
+        return fields[key]?.primitiveContent
     }
 
     public func int(_ key: String) -> Int? {
-        fields[key]?.intValue
+        guard let text = string(key) else { return nil }
+        return Int(text)
     }
 }
 

@@ -56,12 +56,21 @@ public enum JSONValue: Sendable, Equatable, Codable {
     }
 
     public var intValue: Int? {
+        guard let text = primitiveContent else { return nil }
+        return Int(text)
+    }
+
+    public var primitiveContent: String? {
         switch self {
-        case .int(let value):
+        case .string(let value):
             return value
+        case .int(let value):
+            return String(value)
         case .double(let value):
-            return Int(value)
-        default:
+            return String(value)
+        case .bool(let value):
+            return value ? "true" : "false"
+        case .null, .array, .object:
             return nil
         }
     }

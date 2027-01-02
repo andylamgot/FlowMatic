@@ -66,9 +66,20 @@ public struct WorkflowCompiler: Sendable {
             var fields = spec
             fields.removeValue(forKey: "id")
             fields.removeValue(forKey: "type")
+            var primitiveContent: [String: String] = [:]
+            for (key, value) in fields {
+                if let text = primitiveContentText(value) {
+                    primitiveContent[key] = text
+                }
+            }
             nodes[id] = try registry.create(
                 type,
-                spec: NodeSpec(id: id, type: type, fields: fields.mapValues { $0.toJSONValue() })
+                spec: NodeSpec(
+                    id: id,
+                    type: type,
+                    fields: fields.mapValues { $0.toJSONValue() },
+                    primitiveContent: primitiveContent
+                )
             )
         }
 
@@ -135,6 +146,10 @@ public struct WorkflowCompiler: Sendable {
         let maxSteps = kotlinInt(definition["max_steps"]) ?? defaults.maxSteps
         return try RunLimits(timeout: timeout, maxSteps: maxSteps)
     }
+}
+
+private func primitiveContentText(_ value: CompilerJSON) -> String? {
+    primitiveContent(value)
 }
 
 private func primitiveContent(_ value: CompilerJSON?) -> String? {

@@ -59,7 +59,8 @@ print(shared.string("message") ?? "")
 - A nested `node.run` outside a `Flow` uses that node's local params. Inside a `Flow`, it uses the run params table.
 - Open node classes use `@unchecked Sendable`. Mutable graph wiring is stored behind locks.
 - `then` registers the default edge. `on("action", next)` registers a named edge.
-- Batch `prep` can return `BatchList`, `[String]`, `[Int]`, or `[Params]`.
+- Batch `prep` can return `BatchList`, `[String]`, `[Int]`, `[Params]`, `Set<String>`, or `Set<Int>`.
+- `NodeSpec.string` returns the JSON primitive text. `NodeSpec.int` parses that text as an integer, so `1.0` is not an int and `"3"` is `3`.
 
 ## Examples
 

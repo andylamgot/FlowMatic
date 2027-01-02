@@ -164,6 +164,12 @@ func asItemList(_ prepRes: (any Sendable)?) -> [any Sendable] {
     if let items = prepRes as? [any Sendable] {
         return items
     }
+    if let items = prepRes as? Set<String> {
+        return items.map { $0 as any Sendable }
+    }
+    if let items = prepRes as? Set<Int> {
+        return items.map { $0 as any Sendable }
+    }
     return [prepRes]
 }
 
