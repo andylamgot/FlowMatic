@@ -1,6 +1,6 @@
 # Flowmatic examples
 
-These Kotlin examples compile and run in CI.
+These Kotlin examples compile and run in CI. Product-pattern flows live in the [cookbook](../cookbook/).
 
 | Example | What it shows |
 | --- | --- |

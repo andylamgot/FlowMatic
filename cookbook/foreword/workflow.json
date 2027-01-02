@@ -1,0 +1,16 @@
+{
+  "start_node_id": "planner",
+  "nodes": [
+    {"id": "planner", "type": "Planner"},
+    {"id": "builder", "type": "Builder"},
+    {"id": "reviewer", "type": "Reviewer"}
+  ],
+  "edges": [
+    {"source": "planner", "action": "planned", "target": "builder"},
+    {"source": "builder", "action": "built", "target": "reviewer"},
+    {"source": "reviewer", "action": "revise", "target": "builder"},
+    {"source": "reviewer", "action": "accept", "target": null}
+  ],
+  "timeout_ms": 30000,
+  "max_steps": 20
+}

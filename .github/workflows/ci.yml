@@ -17,8 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Test core and examples
-        run: ./gradlew :core:jvmTest :examples:jvmTest :core:jsNodeTest --stacktrace
+      - name: Test core, examples, and cookbook
+        run: ./gradlew :core:jvmTest :examples:jvmTest :cookbook:jvmTest :core:jsNodeTest --stacktrace
       - name: Build Worker bundle
         run: ./gradlew :worker:assembleWorker --stacktrace
       - name: Install Wrangler
@@ -60,3 +60,5 @@ jobs:
         run: |
           pip install mkdocs-material
           mkdocs build --strict
+      - name: Check internal links
+        run: python3 scripts/check_links.py

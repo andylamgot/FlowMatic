@@ -1,6 +1,6 @@
 # Deploying on Cloudflare
 
-Flowmatic ships a Worker in `worker/` that compiles Kotlin to JavaScript and runs JSON workflows over HTTP.
+Flowmatic ships a Worker in `worker/` that compiles Kotlin to JavaScript and runs JSON workflows over HTTP. Source: [worker/](https://github.com/andylamgot/FlowMatic/tree/main/worker).
 
 ## Why Kotlin/JS
 

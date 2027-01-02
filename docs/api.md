@@ -56,4 +56,5 @@ Package: `io.flowmatic.workflow`
 | --- | --- |
 | `:core` | Multiplatform library, JVM + JS |
 | `:examples` | Compiling Kotlin examples and tests |
+| `:cookbook` | Product-pattern cookbook examples and tests |
 | `:worker` | Cloudflare Worker entrypoint |

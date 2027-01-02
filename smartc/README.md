@@ -14,4 +14,4 @@ npm run compile
 npm test
 ```
 
-Nothing in this folder deploys to a network. See the docs page [Smart contracts (Signum SmartC)](https://andylamgot.github.io/FlowMatic/smartc/).
+Nothing in this folder deploys to a network. See the docs page [Smart contracts (Signum SmartC)](../docs/smartc.md).

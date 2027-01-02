@@ -1,0 +1,9 @@
+class Flow(private val start: Node) {
+    fun run() {
+        var current: Node? = start
+        while (current != null) {
+            current.run()
+            current = current.successor()
+        }
+    }
+}
