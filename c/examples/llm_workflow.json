@@ -1,0 +1,12 @@
+{
+  "start_node_id": "primary_cloud_ai",
+  "nodes": [
+    {"id": "primary_cloud_ai", "type": "CloudLLM", "model": "gpt-4o"},
+    {"id": "local_backup_ai", "type": "LocalLLM"}
+  ],
+  "edges": [
+    {"source": "primary_cloud_ai", "action": "SUCCESS", "target": null},
+    {"source": "primary_cloud_ai", "action": "FAIL", "target": "local_backup_ai"},
+    {"source": "local_backup_ai", "action": "SUCCESS", "target": null}
+  ]
+}
