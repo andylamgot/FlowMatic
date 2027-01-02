@@ -37,7 +37,7 @@ cmake --build c/build
 ./c/build/flowmatic_hello
 ```
 
-Details: [C](https://andylamgot.github.io/FlowMatic/c/).
+Details: [C](https://andylamgot.github.io/FlowMatic/c/). Optional SignaAI nodes: [SignaAI (C)](https://andylamgot.github.io/FlowMatic/signaai-c/).
 
 ## Cloudflare
 
@@ -70,6 +70,7 @@ Details: [Smart contracts (Signum SmartC)](https://andylamgot.github.io/FlowMati
 - [JSON workflow schema](https://andylamgot.github.io/FlowMatic/json-workflow/)
 - [Deploying on Cloudflare](https://andylamgot.github.io/FlowMatic/cloudflare/)
 - [C](https://andylamgot.github.io/FlowMatic/c/)
+- [SignaAI (C)](https://andylamgot.github.io/FlowMatic/signaai-c/)
 - [Smart contracts (Signum SmartC)](https://andylamgot.github.io/FlowMatic/smartc/)
 - [API reference](https://andylamgot.github.io/FlowMatic/api/)
 

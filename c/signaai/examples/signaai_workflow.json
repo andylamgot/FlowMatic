@@ -1,0 +1,24 @@
+{
+  "start_node_id": "work",
+  "nodes": [
+    {"id": "work", "type": "AgentWork"},
+    {"id": "stamp", "type": "SignaAIStamp", "content_key": "answer", "label": "task-1"},
+    {"id": "escrow", "type": "SignaAIEscrowCreate", "worker": "S-WORKER", "amount": "1.0", "task_key": "prompt", "deadline_minutes": 60},
+    {"id": "review", "type": "Review"},
+    {"id": "release", "type": "SignaAIEscrowRelease"},
+    {"id": "refund", "type": "SignaAIEscrowRefund", "reason": "rejected"}
+  ],
+  "edges": [
+    {"source": "work", "action": "SUCCESS", "target": "stamp"},
+    {"source": "work", "action": "FAIL", "target": "refund"},
+    {"source": "stamp", "action": "SUCCESS", "target": "escrow"},
+    {"source": "stamp", "action": "FAIL", "target": "refund"},
+    {"source": "escrow", "action": "SUCCESS", "target": "review"},
+    {"source": "escrow", "action": "FAIL", "target": "refund"},
+    {"source": "review", "action": "APPROVED", "target": "release"},
+    {"source": "review", "action": "REJECTED", "target": "refund"},
+    {"source": "release", "action": "SUCCESS", "target": null},
+    {"source": "release", "action": "FAIL", "target": "refund"},
+    {"source": "refund", "action": "SUCCESS", "target": null}
+  ]
+}
