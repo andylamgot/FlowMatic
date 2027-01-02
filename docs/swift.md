@@ -45,7 +45,7 @@ print(shared.string("message") ?? "")
 
 - A node runs `prep`, `exec`, and `post`. `post` returns an action. A missing successor ends the run.
 - `maxRetries` is the total number of `exec` attempts. `wait` pauses between failures. `execFallback` runs after the last failure.
-- Params and retry counters live on the run, so concurrent tenants can share one compiled graph. `node.run` copies the node's params into that run; mutations during the run do not write back.
+- Params and retry counters live on the run, so concurrent tenants can share one compiled graph. `node.run` copies params into that run, then writes the mutated params back, matching Kotlin `Node.run`.
 - `WorkflowCompiler` reads `start_node_id`, `nodes`, and `edges`. A `null` target ends the run. Missing start nodes, dangling edges, and unknown types throw `WorkflowCompileError`. Numeric ids and string `timeout_ms` / `max_steps` follow the Kotlin compiler. Fractional limits are ignored. `edges: null` is rejected.
 - `RunLimits` defaults to a 30 second timeout and 1,000 steps.
 
@@ -54,7 +54,7 @@ print(shared.string("message") ?? "")
 - Every node method is `async throws`. There is no separate `AsyncNode` or `AsyncFlow`.
 - `SharedStore` is a lock-protected class rather than a raw dictionary. Independent key writes are atomic. Read-modify-write of one key must use `withLock`.
 - Concurrent tenants should call `flow.run(shared, params:)` instead of `setParams` then `run`.
-- `ParallelBatchFlow` gives each batch its own params table and retry counter.
+- `ParallelBatchFlow` gives each batch its own params table and retry counter. After the batches finish, `post` sees the last batch params, matching sequential `BatchFlow`.
 - Open node classes use `@unchecked Sendable`. Mutable graph wiring is stored behind locks.
 - `then` registers the default edge. `on("action", next)` registers a named edge.
 - Batch `prep` can return `BatchList`, `[String]`, `[Int]`, or `[Params]`.

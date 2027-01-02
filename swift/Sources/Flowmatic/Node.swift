@@ -68,6 +68,10 @@ open class Node: @unchecked Sendable {
         return successors.withLock { $0[key] }
     }
 
+    func successorNodes() -> [Node] {
+        successors.withLock { Array($0.values) }
+    }
+
     open func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
         nil
     }
@@ -122,10 +126,27 @@ open class Node: @unchecked Sendable {
         }
         let table = ParamsTable()
         table.setParams(self, localParams)
-        return try await Runtime.$params.withValue(table) {
-            try await Runtime.withRetrySlot {
-                try await runInternal(shared)
+        do {
+            let action = try await Runtime.$params.withValue(table) {
+                try await Runtime.withRetrySlot {
+                    try await runInternal(shared)
+                }
             }
+            replaceLocalParams(table.params(of: self))
+            return action
+        } catch {
+            replaceLocalParams(table.params(of: self))
+            throw error
+        }
+    }
+
+    private func replaceLocalParams(_ params: Params) {
+        let snapshot = params.snapshot()
+        for key in localParams.snapshot().keys {
+            localParams[key] = nil
+        }
+        for (key, value) in snapshot {
+            localParams[key] = value
         }
     }
 

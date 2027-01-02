@@ -131,7 +131,22 @@ open class ParallelBatchFlow: Flow, @unchecked Sendable {
             }
             try await group.waitForAll()
         }
+        if let lastBatch = batches.last {
+            applyBatchParams(params.merging(lastBatch))
+        }
         return try await post(shared, prepRes: prepRes, execRes: nil)
+    }
+
+    private func applyBatchParams(_ merged: Params) {
+        guard let start = startNode else { return }
+        var seen: Set<ObjectIdentifier> = []
+        var stack = [start]
+        while let node = stack.popLast() {
+            let id = ObjectIdentifier(node)
+            if !seen.insert(id).inserted { continue }
+            node.setParams(merged)
+            stack.append(contentsOf: node.successorNodes())
+        }
     }
 }
 

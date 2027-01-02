@@ -146,12 +146,23 @@ final class IsolationTests: XCTestCase {
         }
     }
 
-    func testNodeRunDoesNotPersistMutatedParams() async throws {
+    func testNodeRunPersistsMutatedParams() async throws {
         let node = try AfterRunParamsNode()
         node.setParams(["seed": "keep"])
         try await node.run(SharedStore())
         XCTAssertEqual(node.params["seed"] as? String, "keep")
-        XCTAssertNil(node.params["mutated"])
+        XCTAssertEqual(node.params["mutated"] as? String, "yes")
+    }
+
+    func testParallelBatchFlowPostSeesLastBatchParams() async throws {
+        let start = try KeyCaptureNode()
+        let flow = try ParallelPostProbeFlow(start: start)
+        flow.setParams(["tenant": "p"])
+        let shared = SharedStore()
+        try await flow.run(shared)
+        XCTAssertEqual(shared.string("postFlow"), "tenant")
+        XCTAssertEqual(shared.string("postStart"), "b")
+        XCTAssertTrue(["a", "b"].contains(shared.string("last")))
     }
 }
 
@@ -379,6 +390,36 @@ private final class ReadSeedNode: Node, @unchecked Sendable {
 private final class AfterRunParamsNode: Node, @unchecked Sendable {
     override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
         params["mutated"] = "yes"
+        return nil
+    }
+}
+
+private final class KeyCaptureNode: Node, @unchecked Sendable {
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        shared["last"] = params["key"] as? String
+        return nil
+    }
+}
+
+private final class ParallelPostProbeFlow: ParallelBatchFlow, @unchecked Sendable {
+    let start: Node
+
+    init(start: Node) throws {
+        self.start = start
+        try super.init(start: start)
+    }
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        BatchList([Params(["key": "a"]), Params(["key": "b"])])
+    }
+
+    override func post(
+        _ shared: SharedStore,
+        prepRes: (any Sendable)?,
+        execRes: (any Sendable)?
+    ) async throws -> String? {
+        shared["postFlow"] = params.snapshot().keys.sorted().joined(separator: ",")
+        shared["postStart"] = start.params["key"] as? String
         return nil
     }
 }
