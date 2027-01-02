@@ -1,0 +1,54 @@
+{
+  "configTx": [
+    {
+      "op": "SET_LIMITS",
+      "args": [
+        3,
+        8,
+        1440
+      ]
+    },
+    {
+      "op": "SET_NODE",
+      "args": [
+        1,
+        3,
+        2
+      ]
+    },
+    {
+      "op": "SET_NODE2",
+      "args": [
+        1,
+        1,
+        0
+      ]
+    },
+    {
+      "op": "SET_EDGE",
+      "args": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "op": "SET_START",
+      "args": [
+        1
+      ]
+    },
+    {
+      "op": "LOCK",
+      "args": []
+    }
+  ],
+  "actions": {
+    "default": 0,
+    "SUCCESS": 1,
+    "FAIL": 2,
+    "APPROVED": 3,
+    "REJECTED": 4,
+    "RETRY": 5
+  }
+}
