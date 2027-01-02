@@ -46,5 +46,7 @@ nav:
   - JSON workflow schema: json-workflow.md
   - Deploying on Cloudflare: cloudflare.md
   - C: c.md
+  - Integrations:
+    - SignaAI (C): signaai-c.md
   - Smart contracts (Signum SmartC): smartc.md
   - API reference: api.md

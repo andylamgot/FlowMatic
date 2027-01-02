@@ -23,6 +23,7 @@ CMake builds both `libflowmatic.a` and `libflowmatic.so` (or the platform equiva
 | `FLOWMATIC_WITH_THREADS` | `ON` | Parallel batch nodes and flows use pthreads, or Win32 threads on Windows |
 | `FLOWMATIC_C99` | `OFF` | Compile the unthreaded library as C99 |
 | `FLOWMATIC_SANITIZE` | empty | Pass `address,undefined` or `thread`. ThreadSanitizer needs a compiler runtime; Homebrew GCC on macOS does not provide one |
+| `FLOWMATIC_WITH_SIGNAAI` | `OFF` | Optional SignaAI stamp and escrow nodes. See [SignaAI (C)](signaai-c.md) |
 
 The unthreaded build keeps a single-threaded core for embedded targets. Parallel batch APIs still exist; they run sequentially and keep per-item retry counters.
 

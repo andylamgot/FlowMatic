@@ -9,6 +9,7 @@ option(FLOWMATIC_WITH_THREADS "Build optional thread-based parallel batches" ON)
 option(FLOWMATIC_BUILD_EXAMPLES "Build C examples" ON)
 option(FLOWMATIC_BUILD_TESTS "Build C tests" ON)
 option(FLOWMATIC_C99 "Compile the unthreaded library as C99" OFF)
+option(FLOWMATIC_WITH_SIGNAAI "Build optional SignaAI stamp and escrow nodes" OFF)
 set(FLOWMATIC_SANITIZE "" CACHE STRING "Sanitizer list, e.g. address,undefined or thread")
 
 if(FLOWMATIC_C99)
@@ -95,4 +96,57 @@ if(FLOWMATIC_BUILD_TESTS)
     target_link_libraries(flowmatic_tests PRIVATE Threads::Threads)
   endif()
   add_test(NAME flowmatic_tests COMMAND flowmatic_tests)
+endif()
+
+if(FLOWMATIC_WITH_SIGNAAI)
+  add_library(flowmatic_signaai STATIC
+    signaai/src/sha256.c
+    signaai/src/encoding.c
+    signaai/src/client.c
+    signaai/src/nodes.c
+  )
+  target_include_directories(flowmatic_signaai PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/signaai/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+  )
+  target_include_directories(flowmatic_signaai PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/signaai/src
+  )
+  target_link_libraries(flowmatic_signaai PUBLIC flowmatic_static)
+  if(WIN32)
+    target_link_libraries(flowmatic_signaai PUBLIC bcrypt)
+  endif()
+
+  add_executable(flowmatic_signaai_dump signaai/tools/dump_encodings.c)
+  target_link_libraries(flowmatic_signaai_dump PRIVATE flowmatic_signaai)
+
+  if(FLOWMATIC_BUILD_EXAMPLES)
+    add_executable(flowmatic_signaai_workflow signaai/examples/signaai_workflow.c)
+    target_link_libraries(flowmatic_signaai_workflow PRIVATE flowmatic_signaai)
+    target_compile_definitions(flowmatic_signaai_workflow PRIVATE
+      FLOWMATIC_SIGNAAI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/signaai"
+    )
+  endif()
+
+  if(FLOWMATIC_BUILD_TESTS)
+    enable_testing()
+    add_executable(flowmatic_signaai_tests
+      signaai/tests/test_signaai.c
+      signaai/tests/mock_signum.c
+    )
+    target_include_directories(flowmatic_signaai_tests PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/signaai/tests
+    )
+    target_link_libraries(flowmatic_signaai_tests PRIVATE flowmatic_signaai)
+    add_test(NAME flowmatic_signaai_tests COMMAND flowmatic_signaai_tests)
+
+    add_executable(flowmatic_signaai_testnet signaai/tests/testnet_stamp.c)
+    target_link_libraries(flowmatic_signaai_testnet PRIVATE flowmatic_signaai)
+    target_compile_definitions(flowmatic_signaai_testnet PRIVATE
+      FLOWMATIC_SIGNAAI_SIGN_HELPER="${CMAKE_CURRENT_SOURCE_DIR}/signaai/tests/sign_helper.py"
+      FLOWMATIC_SIGNAAI_HTTP_HELPER="${CMAKE_CURRENT_SOURCE_DIR}/signaai/tests/http_helper.py"
+    )
+    add_test(NAME flowmatic_signaai_testnet COMMAND flowmatic_signaai_testnet)
+  endif()
 endif()

@@ -117,6 +117,44 @@ jobs:
       - name: Simulate transactions and check state
         run: npm test
 
+  c-signaai:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Configure SignaAI module
+        run: cmake -S c -B c/build-signaai -DFLOWMATIC_WITH_THREADS=ON -DFLOWMATIC_WITH_SIGNAAI=ON
+      - name: Build
+        run: cmake --build c/build-signaai
+      - name: Test
+        run: ctest --test-dir c/build-signaai --output-on-failure
+      - name: Run example
+        run: ./c/build-signaai/flowmatic_signaai_workflow
+      - name: AddressSanitizer and UndefinedBehaviorSanitizer
+        run: |
+          cmake -S c -B c/build-signaai-asan -DFLOWMATIC_WITH_THREADS=ON -DFLOWMATIC_WITH_SIGNAAI=ON -DFLOWMATIC_SANITIZE=address,undefined
+          cmake --build c/build-signaai-asan
+          ./c/build-signaai-asan/flowmatic_tests
+          ./c/build-signaai-asan/flowmatic_signaai_tests
+          ./c/build-signaai-asan/flowmatic_signaai_workflow
+      - name: Compare encodings with SignaAI
+        run: |
+          pip install signaai==0.3.1
+          FLOWMATIC_SIGNAAI_DUMP=./c/build-signaai/flowmatic_signaai_dump python3 c/signaai/tests/compat_signaai.py
+      - name: Optional testnet stamp
+        env:
+          SIGNAAI_TESTNET_SECRET: ${{ secrets.SIGNAAI_TESTNET_SECRET }}
+          SIGNAAI_TESTNET_ACCOUNT: ${{ secrets.SIGNAAI_TESTNET_ACCOUNT }}
+          SIGNAAI_TESTNET_PUBLIC_KEY: ${{ secrets.SIGNAAI_TESTNET_PUBLIC_KEY }}
+          SIGNUM_NETWORK: testnet
+        run: |
+          if [ -n "$SIGNAAI_TESTNET_SECRET" ]; then
+            pip install signaai==0.3.1
+          fi
+          ./c/build-signaai/flowmatic_signaai_testnet
+
   docs:
     runs-on: ubuntu-latest
     steps:
