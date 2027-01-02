@@ -30,6 +30,70 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
 
+  c:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            compiler: gcc
+            cc: gcc
+          - os: ubuntu-latest
+            compiler: clang
+            cc: clang
+          - os: macos-latest
+            compiler: clang
+            cc: clang
+          - os: macos-latest
+            compiler: gcc
+            cc: gcc
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GCC on macOS
+        if: matrix.os == 'macos-latest' && matrix.compiler == 'gcc'
+        run: brew install gcc
+      - name: Select compiler
+        run: |
+          if [ "${{ matrix.os }}" = "macos-latest" ] && [ "${{ matrix.compiler }}" = "gcc" ]; then
+            CC_BIN="$(ls "$(brew --prefix)"/bin/gcc-[0-9]* | sort -V | tail -n 1)"
+            echo "CC=${CC_BIN}" >> "$GITHUB_ENV"
+          else
+            echo "CC=${{ matrix.cc }}" >> "$GITHUB_ENV"
+          fi
+      - name: Configure threaded build
+        run: cmake -S c -B c/build -DFLOWMATIC_WITH_THREADS=ON
+      - name: Build
+        run: cmake --build c/build --config Release
+      - name: Test
+        run: ctest --test-dir c/build --output-on-failure
+      - name: Run examples
+        run: |
+          ./c/build/flowmatic_hello
+          ./c/build/flowmatic_branching
+          ./c/build/flowmatic_json_workflow
+      - name: Unthreaded C99 build
+        run: |
+          cmake -S c -B c/build-c99 -DFLOWMATIC_C99=ON
+          cmake --build c/build-c99
+          ctest --test-dir c/build-c99 --output-on-failure
+      - name: AddressSanitizer and UndefinedBehaviorSanitizer
+        run: |
+          cmake -S c -B c/build-asan -DFLOWMATIC_WITH_THREADS=ON -DFLOWMATIC_SANITIZE=address,undefined
+          cmake --build c/build-asan
+          ./c/build-asan/flowmatic_tests
+      - name: ThreadSanitizer
+        run: |
+          cmake -S c -B c/build-tsan -DFLOWMATIC_WITH_THREADS=ON -DFLOWMATIC_SANITIZE=thread
+          cmake --build c/build-tsan
+          ./c/build-tsan/flowmatic_tests
+      - name: Branding check
+        run: |
+          if grep -RInE 'PocketFlow|pocketflow' c docs/c.md README.md; then
+            echo "Branding check failed"
+            exit 1
+          fi
+
   smartc:
     runs-on: ubuntu-latest
     defaults:

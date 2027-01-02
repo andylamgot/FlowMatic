@@ -22,6 +22,10 @@ node_modules/
 npm-debug.log
 worker/bundled/
 
+# C
+c/build/
+c/build-*/
+
 # MkDocs
 site/
 

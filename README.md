@@ -26,6 +26,19 @@ Flow(HelloNode()).run(shared)
 
 See [examples/](examples/) for branching, batch map-reduce, and JSON workflows.
 
+## C
+
+`c/` holds a portable C11 library for servers, desktops, mobile, and embedded devices. It builds static and shared libraries with CMake and has no required third-party dependencies.
+
+```bash
+cmake -S c -B c/build -DFLOWMATIC_WITH_THREADS=ON
+cmake --build c/build
+./c/build/flowmatic_tests
+./c/build/flowmatic_hello
+```
+
+Details: [C](https://andylamgot.github.io/FlowMatic/c/).
+
 ## Cloudflare
 
 ```bash
@@ -56,6 +69,7 @@ Details: [Smart contracts (Signum SmartC)](https://andylamgot.github.io/FlowMati
 - [Core concepts](https://andylamgot.github.io/FlowMatic/core-concepts/)
 - [JSON workflow schema](https://andylamgot.github.io/FlowMatic/json-workflow/)
 - [Deploying on Cloudflare](https://andylamgot.github.io/FlowMatic/cloudflare/)
+- [C](https://andylamgot.github.io/FlowMatic/c/)
 - [Smart contracts (Signum SmartC)](https://andylamgot.github.io/FlowMatic/smartc/)
 - [API reference](https://andylamgot.github.io/FlowMatic/api/)
 
