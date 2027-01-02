@@ -3,6 +3,8 @@
 
 #include "flowmatic/signaai.h"
 
+#include <stdint.h>
+
 typedef struct fm_signaai_escrow fm_signaai_escrow;
 
 typedef struct fm_signaai_node_cfg {
@@ -44,6 +46,7 @@ fm_status fm_signaai_sign_broadcast(
     fm_error *err
 );
 int fm_signaai_json_i64(const fm_value *obj, const char *key, int64_t *out);
+int fm_signaai_json_u64(const fm_value *obj, const char *key, uint64_t *out);
 const char *fm_signaai_json_str(const fm_value *obj, const char *key);
 int fm_signaai_json_truthy(const fm_value *obj, const char *key);
 fm_status fm_signaai_form_add(char *out, size_t cap, size_t *used, const char *key, const char *value, fm_error *err);
@@ -64,5 +67,6 @@ void fm_signaai_escrow_fill(
     int64_t deadline_block
 );
 void fm_signaai_escrow_clear_preimage(fm_signaai_escrow *escrow);
+void fm_signaai_free_escrow(fm_signaai_escrow *escrow);
 
 #endif

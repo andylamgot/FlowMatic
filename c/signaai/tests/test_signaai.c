@@ -385,6 +385,460 @@ static int test_fail_path_refunds(void)
     return 0;
 }
 
+static int host_called(const mock_signum *mock, const char *host)
+{
+    int i;
+    for (i = 0; i < mock->url_count; i++) {
+        if (strstr(mock->urls[i], host) != NULL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int run_stamp_client(fm_signaai *client, fm_store **shared_out, fm_error *err)
+{
+    fm_registry *registry;
+    fm_compiled *compiled;
+    fm_store *shared;
+    fm_status st;
+    registry = fm_registry_create(err);
+    if (registry == NULL || fm_signaai_register(registry, client, err) != FM_OK) {
+        fm_registry_destroy(registry);
+        return 1;
+    }
+    compiled = fm_compile(
+        registry,
+        "{\"start_node_id\":\"stamp\",\"nodes\":[{\"id\":\"stamp\",\"type\":\"SignaAIStamp\",\"label\":\"t\"}],\"edges\":[{\"source\":\"stamp\",\"action\":\"SUCCESS\",\"target\":null},{\"source\":\"stamp\",\"action\":\"FAIL\",\"target\":null}]}",
+        NULL,
+        err
+    );
+    if (compiled == NULL) {
+        fm_registry_destroy(registry);
+        return 1;
+    }
+    shared = fm_store_create(err);
+    fm_store_set(shared, "answer", fm_value_string("hello"), err);
+    st = fm_flow_run(fm_compiled_flow(compiled), shared, NULL, 0, err);
+    fm_compiled_destroy(compiled);
+    fm_registry_destroy(registry);
+    if (st != FM_OK) {
+        fm_store_destroy(shared);
+        return 1;
+    }
+    *shared_out = shared;
+    return 0;
+}
+
+static int run_create_json(fm_signaai *client, const char *json, fm_store *shared, fm_error *err)
+{
+    fm_registry *registry;
+    fm_compiled *compiled;
+    fm_status st;
+    registry = fm_registry_create(err);
+    if (registry == NULL || fm_signaai_register(registry, client, err) != FM_OK) {
+        fm_registry_destroy(registry);
+        return 1;
+    }
+    compiled = fm_compile(registry, json, NULL, err);
+    if (compiled == NULL) {
+        fm_registry_destroy(registry);
+        return 1;
+    }
+    st = fm_flow_run(fm_compiled_flow(compiled), shared, NULL, 0, err);
+    fm_compiled_destroy(compiled);
+    fm_registry_destroy(registry);
+    return st == FM_OK ? 0 : 1;
+}
+
+static int test_custom_mainnet_node_requires_flag(void)
+{
+    fm_error err;
+    fm_signaai_config cfg;
+    mock_signum mock;
+    fm_signaai *client;
+    const char *nodes[1] = {"https://europe.signum.network"};
+    mock_signum_init(&mock);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.http = mock_http;
+    cfg.http_user = &mock;
+    cfg.sign = mock_sign;
+    cfg.nodes = nodes;
+    cfg.node_count = 1;
+    cfg.account_rs = "S-PAYER";
+    cfg.public_key_hex = "aa";
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client == NULL);
+    CHECK(err.code == FM_ERR_CONFIG);
+    CHECK(mock.calls == 0);
+    cfg.allow_mainnet = 1;
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    fm_signaai_destroy(client);
+    return 0;
+}
+
+static int test_unverified_node_requires_flag(void)
+{
+    fm_error err;
+    fm_signaai_config cfg;
+    mock_signum mock;
+    fm_signaai *client;
+    const char *nodes[1] = {"https://custom-node.example"};
+    mock_signum_init(&mock);
+    mock.constants_json = "{\"networkName\":\"Signum\",\"addressPrefix\":\"S\"}";
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.http = mock_http;
+    cfg.http_user = &mock;
+    cfg.sign = mock_sign;
+    cfg.nodes = nodes;
+    cfg.node_count = 1;
+    cfg.account_rs = "S-PAYER";
+    cfg.public_key_hex = "aa";
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    {
+        fm_store *shared = NULL;
+        CHECK(run_stamp_client(client, &shared, &err) == 0);
+        CHECK(fm_store_get(shared, "signaai_stamp_tx") == NULL);
+        fm_store_destroy(shared);
+    }
+    CHECK(mock.broadcasts == 0);
+    fm_signaai_destroy(client);
+    mock.constants_json = "{}";
+    mock.broadcasts = 0;
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    {
+        fm_store *shared = NULL;
+        CHECK(run_stamp_client(client, &shared, &err) == 0);
+        CHECK(fm_store_get(shared, "signaai_stamp_tx") == NULL);
+        fm_store_destroy(shared);
+    }
+    CHECK(mock.broadcasts == 0);
+    fm_signaai_destroy(client);
+    return 0;
+}
+
+static int test_json_error_fails_over(void)
+{
+    fm_error err;
+    fm_signaai_config cfg;
+    mock_signum mock;
+    fm_signaai *client;
+    const char *nodes[2] = {"https://node-a.example", "https://node-b.example"};
+    mock_signum_init(&mock);
+    mock.fail_host = "node-a.example";
+    mock.error_json = "{\"errorDescription\":\"node overloaded\"}";
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.http = mock_http;
+    cfg.http_user = &mock;
+    cfg.sign = mock_sign;
+    cfg.nodes = nodes;
+    cfg.node_count = 2;
+    cfg.account_rs = "S-PAYER";
+    cfg.public_key_hex = "aa";
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    {
+        fm_store *shared = NULL;
+        CHECK(run_stamp_client(client, &shared, &err) == 0);
+        CHECK(fm_store_get(shared, "signaai_stamp_tx") != NULL);
+        fm_store_destroy(shared);
+    }
+    CHECK(host_called(&mock, "node-b.example"));
+    CHECK(mock.broadcasts >= 1);
+    fm_signaai_destroy(client);
+    return 0;
+}
+
+static int test_protocol_rejection_does_not_retry(void)
+{
+    fm_error err;
+    fm_signaai_config cfg;
+    mock_signum mock;
+    fm_signaai *client;
+    const char *nodes[2] = {"https://node-a.example", "https://node-b.example"};
+    mock_signum_init(&mock);
+    mock.fail_host = "node-a.example";
+    mock.error_json = "{\"errorDescription\":\"Not enough funds\"}";
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.http = mock_http;
+    cfg.http_user = &mock;
+    cfg.sign = mock_sign;
+    cfg.nodes = nodes;
+    cfg.node_count = 2;
+    cfg.account_rs = "S-PAYER";
+    cfg.public_key_hex = "aa";
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    {
+        fm_store *shared = NULL;
+        CHECK(run_stamp_client(client, &shared, &err) == 0);
+        CHECK(fm_store_get(shared, "signaai_stamp_tx") == NULL);
+        fm_store_destroy(shared);
+    }
+    CHECK(host_called(&mock, "node-b.example") == 0);
+    CHECK(mock.broadcasts == 0);
+    fm_signaai_destroy(client);
+    return 0;
+}
+
+static int test_create_funds_deployed_at(void)
+{
+    fm_error err;
+    fm_signaai_config cfg;
+    mock_signum mock;
+    fm_signaai *client;
+    fm_store *shared;
+    const char *stored;
+    mock_signum_init(&mock);
+    mock.ats_json =
+        "{\"ats\":["
+        "{\"name\":\"SignaAIEscrow\",\"atRS\":\"S-AT-NEW\",\"at\":\"pending-deploy\"},"
+        "{\"name\":\"OtherAT\",\"atRS\":\"S-OTHER\",\"at\":\"other\"},"
+        "{\"name\":\"SignaAIEscrow\",\"atRS\":\"S-AT-OLD\",\"at\":\"old-tx\"}"
+        "]}";
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.http = mock_http;
+    cfg.http_user = &mock;
+    cfg.sign = mock_sign;
+    cfg.account_rs = "S-PAYER";
+    cfg.public_key_hex = "aa";
+    cfg.worker_account_rs = "S-WORKER";
+    cfg.preimage_hex = "0000000000000000000000000000000000000000000000000000000000000001";
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    shared = fm_store_create(&err);
+    fm_store_set(shared, "prompt", fm_value_string("task"), &err);
+    CHECK(run_create_json(
+              client,
+              "{\"start_node_id\":\"escrow\",\"nodes\":[{\"id\":\"escrow\",\"type\":\"SignaAIEscrowCreate\",\"worker\":\"S-WORKER\",\"amount\":\"1\"}],\"edges\":[{\"source\":\"escrow\",\"action\":\"SUCCESS\",\"target\":null}]}",
+              shared,
+              &err
+          ) == 0);
+    stored = fm_value_as_string(fm_store_get(shared, "signaai_at_address"));
+    CHECK(stored != NULL);
+    CHECK(strcmp(stored, "S-AT-NEW") == 0);
+    CHECK(strcmp(mock.funded_recipient, "S-AT-NEW") == 0);
+    fm_store_destroy(shared);
+    fm_signaai_destroy(client);
+    return 0;
+}
+
+static int test_empty_signer_never_broadcasts(void)
+{
+    fm_error err;
+    fm_signaai_config cfg;
+    mock_signum mock;
+    fm_signaai *client;
+    mock_signum_init(&mock);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.http = mock_http;
+    cfg.http_user = &mock;
+    cfg.sign = mock_sign_empty;
+    cfg.account_rs = "S-PAYER";
+    cfg.public_key_hex = "aa";
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    {
+        fm_store *shared = NULL;
+        CHECK(run_stamp_client(client, &shared, &err) == 0);
+        CHECK(fm_store_get(shared, "signaai_stamp_tx") == NULL);
+        fm_store_destroy(shared);
+    }
+    CHECK(mock.broadcasts == 0);
+    fm_signaai_destroy(client);
+    return 0;
+}
+
+static int test_invalid_signer_never_broadcasts(void)
+{
+    fm_error err;
+    fm_signaai_config cfg;
+    mock_signum mock;
+    fm_signaai *client;
+    mock_signum_init(&mock);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.http = mock_http;
+    cfg.http_user = &mock;
+    cfg.sign = mock_sign_invalid;
+    cfg.account_rs = "S-PAYER";
+    cfg.public_key_hex = "aa";
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    {
+        fm_store *shared = NULL;
+        CHECK(run_stamp_client(client, &shared, &err) == 0);
+        CHECK(fm_store_get(shared, "signaai_stamp_tx") == NULL);
+        fm_store_destroy(shared);
+    }
+    CHECK(mock.broadcasts == 0);
+    fm_signaai_destroy(client);
+    return 0;
+}
+
+static int test_unsigned_worker_id_in_at_data(void)
+{
+    fm_error err;
+    fm_signaai_config cfg;
+    mock_signum mock;
+    fm_signaai *client;
+    fm_store *shared;
+    mock_signum_init(&mock);
+    mock.account_id = "13703929038484906594";
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.http = mock_http;
+    cfg.http_user = &mock;
+    cfg.sign = mock_sign;
+    cfg.account_rs = "S-PAYER";
+    cfg.public_key_hex = "aa";
+    cfg.worker_account_rs = "S-WORKER";
+    cfg.preimage_hex = "0000000000000000000000000000000000000000000000000000000000000001";
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    shared = fm_store_create(&err);
+    fm_store_set(shared, "prompt", fm_value_string("task"), &err);
+    CHECK(run_create_json(
+              client,
+              "{\"start_node_id\":\"escrow\",\"nodes\":[{\"id\":\"escrow\",\"type\":\"SignaAIEscrowCreate\",\"worker\":\"S-WORKER\",\"amount\":\"1\",\"deadline_minutes\":60}],\"edges\":[{\"source\":\"escrow\",\"action\":\"SUCCESS\",\"target\":null}]}",
+              shared,
+              &err
+          ) == 0);
+    CHECK(strncmp(mock.last_data, "62a20d9eda222ebe", 16) == 0);
+    fm_store_destroy(shared);
+    fm_signaai_destroy(client);
+    return 0;
+}
+
+static int test_release_after_refund_fails(void)
+{
+    fm_error err;
+    fm_signaai_config cfg;
+    mock_signum mock;
+    fm_signaai *client;
+    fm_store *shared;
+    int broadcasts_after_refund;
+    mock_signum_init(&mock);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.http = mock_http;
+    cfg.http_user = &mock;
+    cfg.sign = mock_sign;
+    cfg.worker_sign = mock_sign;
+    cfg.account_rs = "S-PAYER";
+    cfg.public_key_hex = "aa";
+    cfg.worker_account_rs = "S-WORKER";
+    cfg.worker_public_key_hex = "bb";
+    cfg.preimage_hex = "0000000000000000000000000000000000000000000000000000000000000000";
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    shared = fm_store_create(&err);
+    fm_store_set(shared, "prompt", fm_value_string("task"), &err);
+    CHECK(run_create_json(
+              client,
+              "{\"start_node_id\":\"escrow\",\"nodes\":["
+              "{\"id\":\"escrow\",\"type\":\"SignaAIEscrowCreate\",\"worker\":\"S-WORKER\",\"amount\":\"1\"},"
+              "{\"id\":\"refund\",\"type\":\"SignaAIEscrowRefund\",\"reason\":\"rejected\"}],"
+              "\"edges\":["
+              "{\"source\":\"escrow\",\"action\":\"SUCCESS\",\"target\":\"refund\"},"
+              "{\"source\":\"refund\",\"action\":\"SUCCESS\",\"target\":null}]}",
+              shared,
+              &err
+          ) == 0);
+    broadcasts_after_refund = mock.broadcasts;
+    CHECK(run_create_json(
+              client,
+              "{\"start_node_id\":\"release\",\"nodes\":[{\"id\":\"release\",\"type\":\"SignaAIEscrowRelease\"}],\"edges\":[{\"source\":\"release\",\"action\":\"SUCCESS\",\"target\":null},{\"source\":\"release\",\"action\":\"FAIL\",\"target\":null}]}",
+              shared,
+              &err
+          ) == 0);
+    CHECK(mock.broadcasts == broadcasts_after_refund);
+    CHECK(fm_store_get(shared, "signaai_release_tx") == NULL);
+    fm_store_destroy(shared);
+    fm_signaai_destroy(client);
+    return 0;
+}
+
+static int test_json_amount_and_deadline_types(void)
+{
+    fm_error err;
+    fm_signaai_config cfg;
+    mock_signum mock;
+    fm_signaai *client;
+    fm_store *shared;
+    const char *deadline;
+    mock_signum_init(&mock);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.http = mock_http;
+    cfg.http_user = &mock;
+    cfg.sign = mock_sign;
+    cfg.account_rs = "S-PAYER";
+    cfg.public_key_hex = "aa";
+    cfg.worker_account_rs = "S-WORKER";
+    cfg.preimage_hex = "0000000000000000000000000000000000000000000000000000000000000001";
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    shared = fm_store_create(&err);
+    fm_store_set(shared, "prompt", fm_value_string("task"), &err);
+    CHECK(run_create_json(
+              client,
+              "{\"start_node_id\":\"escrow\",\"nodes\":[{\"id\":\"escrow\",\"type\":\"SignaAIEscrowCreate\",\"worker\":\"S-WORKER\",\"amount\":5,\"deadline_minutes\":\"60\"}],\"edges\":[{\"source\":\"escrow\",\"action\":\"SUCCESS\",\"target\":null}]}",
+              shared,
+              &err
+          ) == 0);
+    CHECK(strcmp(mock.funded_recipient, "S-AT-ESCROW") == 0);
+    CHECK(strcmp(mock.last_amount, "500000000") == 0);
+    deadline = NULL;
+    {
+        int64_t block = 0;
+        CHECK(fm_value_as_int(fm_store_get(shared, "signaai_deadline_block"), &block));
+        CHECK(block == 1015);
+        (void)deadline;
+    }
+    fm_store_destroy(shared);
+    fm_signaai_destroy(client);
+    return 0;
+}
+
+static int test_escrow_slots_recycle(void)
+{
+    fm_error err;
+    fm_signaai_config cfg;
+    mock_signum mock;
+    fm_signaai *client;
+    int i;
+    mock_signum_init(&mock);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.http = mock_http;
+    cfg.http_user = &mock;
+    cfg.sign = mock_sign;
+    cfg.account_rs = "S-PAYER";
+    cfg.public_key_hex = "aa";
+    cfg.worker_account_rs = "S-WORKER";
+    cfg.preimage_hex = "0000000000000000000000000000000000000000000000000000000000000001";
+    client = fm_signaai_create(&cfg, &err);
+    CHECK(client != NULL);
+    for (i = 0; i < 17; i++) {
+        fm_store *shared = fm_store_create(&err);
+        fm_store_set(shared, "prompt", fm_value_string("task"), &err);
+        CHECK(run_create_json(
+                  client,
+                  "{\"start_node_id\":\"escrow\",\"nodes\":["
+                  "{\"id\":\"escrow\",\"type\":\"SignaAIEscrowCreate\",\"worker\":\"S-WORKER\",\"amount\":\"1\"},"
+                  "{\"id\":\"refund\",\"type\":\"SignaAIEscrowRefund\",\"reason\":\"rejected\"}],"
+                  "\"edges\":["
+                  "{\"source\":\"escrow\",\"action\":\"SUCCESS\",\"target\":\"refund\"},"
+                  "{\"source\":\"refund\",\"action\":\"SUCCESS\",\"target\":null}]}",
+                  shared,
+                  &err
+              ) == 0);
+        CHECK(fm_store_get(shared, "signaai_escrow_id") != NULL);
+        fm_store_destroy(shared);
+    }
+    fm_signaai_destroy(client);
+    return 0;
+}
+
 static int test_registry_types(void)
 {
     fm_error err;
@@ -410,7 +864,7 @@ static int test_registry_types(void)
 
 int main(void)
 {
-    printf("1..9\n");
+    printf("1..20\n");
     run_test("sha256 matches SignaAI hashes", test_sha256_and_signaai_hashes);
     run_test("protocol messages match SignaAI", test_protocol_messages);
     run_test("nqt conversion and AT data layout", test_nqt_and_at_layout);
@@ -420,6 +874,17 @@ int main(void)
     run_test("stamp then approved escrow release", test_stamp_and_approved_release);
     run_test("rejected review refunds escrow", test_reject_refunds);
     run_test("agent fail path refunds", test_fail_path_refunds);
+    run_test("custom mainnet node requires allow_mainnet", test_custom_mainnet_node_requires_flag);
+    run_test("unverified node requires allow_mainnet", test_unverified_node_requires_flag);
+    run_test("JSON node error fails over", test_json_error_fails_over);
+    run_test("protocol rejection is not retried", test_protocol_rejection_does_not_retry);
+    run_test("create funds the AT just deployed", test_create_funds_deployed_at);
+    run_test("empty signer never broadcasts", test_empty_signer_never_broadcasts);
+    run_test("invalid signer never broadcasts", test_invalid_signer_never_broadcasts);
+    run_test("unsigned worker id is encoded in AT data", test_unsigned_worker_id_in_at_data);
+    run_test("release after refund fails", test_release_after_refund_fails);
+    run_test("JSON amount and deadline types are honored", test_json_amount_and_deadline_types);
+    run_test("finished escrow slots are recycled", test_escrow_slots_recycle);
     printf("%d tests, %d failed\n", g_tests, g_fails);
     return g_fails == 0 ? 0 : 1;
 }

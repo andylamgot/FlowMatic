@@ -75,7 +75,8 @@ static fm_status mock_sign(
 {
     (void)user;
     (void)err;
-    snprintf(signed_tx_hex, signed_tx_cap, "signed-%s", unsigned_tx_hex != NULL ? unsigned_tx_hex : "");
+    (void)unsigned_tx_hex;
+    snprintf(signed_tx_hex, signed_tx_cap, "aabbccdd");
     return FM_OK;
 }
 

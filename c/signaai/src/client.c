@@ -1,5 +1,6 @@
 #include "internal.h"
 
+#include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,7 +46,9 @@ typedef struct fm_signaai_bound {
 
 struct fm_signaai {
     char network[16];
+    int allow_mainnet;
     char nodes[FM_SIGNAAI_MAX_NODES][128];
+    unsigned char node_net[FM_SIGNAAI_MAX_NODES];
     size_t node_count;
     size_t active_node;
     char account_rs[64];
@@ -180,6 +183,39 @@ static int json_i64_field(const fm_value *obj, const char *key, int64_t *out)
     return 1;
 }
 
+static int json_u64_field(const fm_value *obj, const char *key, uint64_t *out)
+{
+    const fm_value *v;
+    const char *s;
+    char *end = NULL;
+    unsigned long long parsed;
+    int64_t as_int = 0;
+    if (obj == NULL || out == NULL) {
+        return 0;
+    }
+    v = fm_value_map_get(obj, key);
+    if (v == NULL) {
+        return 0;
+    }
+    if (fm_value_as_int(v, &as_int)) {
+        if (as_int < 0) {
+            return 0;
+        }
+        *out = (uint64_t)as_int;
+        return 1;
+    }
+    s = fm_value_as_string(v);
+    if (s == NULL || s[0] == '\0' || s[0] == '-') {
+        return 0;
+    }
+    parsed = strtoull(s, &end, 10);
+    if (end == s || (end != NULL && *end != '\0')) {
+        return 0;
+    }
+    *out = (uint64_t)parsed;
+    return 1;
+}
+
 static int json_truthy(const fm_value *obj, const char *key)
 {
     const fm_value *v = fm_value_map_get(obj, key);
@@ -209,6 +245,145 @@ static int response_failed(const fm_value *obj, char *msg, size_t cap)
     }
     snprintf(msg, cap, "%s", d != NULL ? d : e);
     return 1;
+}
+
+static int contains_ci(const char *hay, const char *needle)
+{
+    size_t n;
+    size_t i;
+    if (hay == NULL || needle == NULL || needle[0] == '\0') {
+        return 0;
+    }
+    n = strlen(needle);
+    for (i = 0; hay[i] != '\0'; i++) {
+        size_t j = 0;
+        while (j < n && hay[i + j] != '\0' &&
+               tolower((unsigned char)hay[i + j]) == tolower((unsigned char)needle[j])) {
+            j += 1;
+        }
+        if (j == n) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int protocol_rejection(const char *msg)
+{
+    return contains_ci(msg, "not enough funds") || contains_ci(msg, "insufficient") ||
+           contains_ci(msg, "incorrect transaction") || contains_ci(msg, "invalid transaction") ||
+           contains_ci(msg, "invalid signature");
+}
+
+static int host_equals_ci(const char *host, const char *want)
+{
+    size_t i;
+    if (host == NULL || want == NULL) {
+        return 0;
+    }
+    for (i = 0; host[i] != '\0' || want[i] != '\0'; i++) {
+        if (tolower((unsigned char)host[i]) != tolower((unsigned char)want[i])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int host_ends_with_ci(const char *host, const char *suffix)
+{
+    size_t hlen;
+    size_t slen;
+    size_t i;
+    if (host == NULL || suffix == NULL) {
+        return 0;
+    }
+    hlen = strlen(host);
+    slen = strlen(suffix);
+    if (hlen < slen) {
+        return 0;
+    }
+    for (i = 0; i < slen; i++) {
+        if (tolower((unsigned char)host[hlen - slen + i]) != tolower((unsigned char)suffix[i])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int url_host(const char *url, char *host, size_t cap)
+{
+    const char *p;
+    size_t n = 0;
+    if (url == NULL || host == NULL || cap == 0) {
+        return 0;
+    }
+    p = strstr(url, "://");
+    p = p != NULL ? p + 3 : url;
+    while (*p != '\0' && *p != '/' && *p != ':' && *p != '?' && n + 1 < cap) {
+        host[n++] = *p++;
+    }
+    host[n] = '\0';
+    return n > 0;
+}
+
+static int known_testnet_url(const char *url)
+{
+    char host[128];
+    if (!url_host(url, host, sizeof(host))) {
+        return 0;
+    }
+    return host_ends_with_ci(host, ".testnet.signum.network") || host_equals_ci(host, "testnet.signum.network");
+}
+
+static int known_mainnet_url(const char *url)
+{
+    char host[128];
+    size_t i;
+    if (!url_host(url, host, sizeof(host))) {
+        return 0;
+    }
+    for (i = 0; i < 3; i++) {
+        char known[128];
+        if (url_host(MAINNET_NODES[i], known, sizeof(known)) && host_equals_ci(host, known)) {
+            return 1;
+        }
+    }
+    if (host_ends_with_ci(host, ".signum.network") && !known_testnet_url(url)) {
+        return 1;
+    }
+    return host_equals_ci(host, "signum.network");
+}
+
+static int constants_are_testnet(const fm_value *obj)
+{
+    const char *network = json_string_field(obj, "networkName");
+    const char *prefix = json_string_field(obj, "addressPrefix");
+    if (network != NULL && contains_ci(network, "TESTNET")) {
+        return 1;
+    }
+    if (prefix != NULL && host_equals_ci(prefix, "TS")) {
+        return 1;
+    }
+    if (json_truthy(obj, "isTestnet")) {
+        return 1;
+    }
+    return 0;
+}
+
+static int constants_are_mainnet(const fm_value *obj)
+{
+    const char *network = json_string_field(obj, "networkName");
+    const char *prefix = json_string_field(obj, "addressPrefix");
+    if (constants_are_testnet(obj)) {
+        return 0;
+    }
+    if (network != NULL && host_equals_ci(network, "Signum")) {
+        return 1;
+    }
+    if (prefix != NULL && host_equals_ci(prefix, "S")) {
+        return 1;
+    }
+    return 0;
 }
 
 fm_status fm_signaai_http_call(
@@ -255,6 +430,51 @@ static fm_status call_once(
     return st;
 }
 
+static fm_status verify_node(fm_signaai *client, size_t node_index, fm_error *err)
+{
+    fm_value *parsed = NULL;
+    fm_error local;
+    fm_status st;
+    if (client->allow_mainnet || client->node_net[node_index] == 1) {
+        return FM_OK;
+    }
+    if (client->node_net[node_index] == 2) {
+        set_err(err, FM_ERR_CONFIG, "mainnet requires allow_mainnet");
+        return FM_ERR_CONFIG;
+    }
+    if (known_testnet_url(client->nodes[node_index])) {
+        client->node_net[node_index] = 1;
+        return FM_OK;
+    }
+    if (known_mainnet_url(client->nodes[node_index])) {
+        client->node_net[node_index] = 2;
+        set_err(err, FM_ERR_CONFIG, "mainnet requires allow_mainnet");
+        return FM_ERR_CONFIG;
+    }
+    st = call_once(client, node_index, "GET", "requestType=getConstants", 0, &parsed, &local);
+    if (st != FM_OK || parsed == NULL) {
+        if (err != NULL) {
+            *err = local;
+        }
+        return st != FM_OK ? st : FM_ERR_EXEC;
+    }
+    if (constants_are_testnet(parsed)) {
+        client->node_net[node_index] = 1;
+        fm_value_destroy(parsed);
+        return FM_OK;
+    }
+    if (constants_are_mainnet(parsed)) {
+        client->node_net[node_index] = 2;
+        fm_value_destroy(parsed);
+        set_err(err, FM_ERR_CONFIG, "mainnet requires allow_mainnet");
+        return FM_ERR_CONFIG;
+    }
+    fm_value_destroy(parsed);
+    client->node_net[node_index] = 3;
+    set_err(err, FM_ERR_CONFIG, "node could not be verified as testnet");
+    return FM_ERR_CONFIG;
+}
+
 fm_status fm_signaai_http_call(
     fm_signaai *client,
     const char *method,
@@ -275,7 +495,20 @@ fm_status fm_signaai_http_call(
         size_t idx = (client->active_node + attempt) % client->node_count;
         fm_value *parsed = NULL;
         fm_error local;
-        fm_status st = call_once(client, idx, method, query_or_body, is_post, &parsed, &local);
+        fm_status st;
+        memset(&local, 0, sizeof(local));
+        st = verify_node(client, idx, &local);
+        if (st != FM_OK) {
+            last = st;
+            if (err != NULL) {
+                *err = local;
+            }
+            if (st == FM_ERR_CONFIG) {
+                continue;
+            }
+            continue;
+        }
+        st = call_once(client, idx, method, query_or_body, is_post, &parsed, &local);
         if (st == FM_OK && parsed != NULL) {
             char fail[FM_ERRMSG_MAX];
             if (!response_failed(parsed, fail, sizeof(fail))) {
@@ -289,7 +522,11 @@ fm_status fm_signaai_http_call(
             }
             fm_value_destroy(parsed);
             set_err(err, FM_ERR_EXEC, fail);
-            return FM_ERR_EXEC;
+            if (protocol_rejection(fail)) {
+                return FM_ERR_EXEC;
+            }
+            last = FM_ERR_EXEC;
+            continue;
         }
         last = st;
         if (err != NULL) {
@@ -375,9 +612,25 @@ static fm_status sign_and_broadcast(
     }
     signed_hex[0] = '\0';
     st = signer(signer_user, unsigned_hex, signed_hex, sizeof(signed_hex), err);
+    signed_hex[sizeof(signed_hex) - 1] = '\0';
     if (st != FM_OK) {
         fm_value_destroy(unsigned_tx);
         return st;
+    }
+    {
+        size_t n = strlen(signed_hex);
+        size_t i;
+        int valid = n > 0 && (n % 2u) == 0;
+        for (i = 0; valid && i < n; i++) {
+            if (!isxdigit((unsigned char)signed_hex[i])) {
+                valid = 0;
+            }
+        }
+        if (!valid) {
+            fm_value_destroy(unsigned_tx);
+            set_err(err, FM_ERR_EXEC, "signer returned empty or invalid transaction bytes");
+            return FM_ERR_EXEC;
+        }
     }
     if (form_add(body, sizeof(body), &used, "requestType", "broadcastTransaction", err) != FM_OK ||
         form_add(body, sizeof(body), &used, "transactionBytes", signed_hex, err) != FM_OK) {
@@ -432,6 +685,7 @@ fm_signaai *fm_signaai_create(const fm_signaai_config *config, fm_error *err)
         return NULL;
     }
     copy_field(client->network, sizeof(client->network), network);
+    client->allow_mainnet = config->allow_mainnet ? 1 : 0;
     if (config->nodes != NULL && config->node_count > 0) {
         if (config->node_count > FM_SIGNAAI_MAX_NODES) {
             free(client);
@@ -454,6 +708,15 @@ fm_signaai *fm_signaai_create(const fm_signaai_config *config, fm_error *err)
     } else {
         copy_field(client->nodes[0], sizeof(client->nodes[0]), TESTNET_NODES[0]);
         client->node_count = 1;
+    }
+    if (!client->allow_mainnet) {
+        for (i = 0; i < client->node_count; i++) {
+            if (known_mainnet_url(client->nodes[i])) {
+                free(client);
+                set_err(err, FM_ERR_CONFIG, "mainnet requires allow_mainnet");
+                return NULL;
+            }
+        }
     }
     if (!copy_field(client->account_rs, sizeof(client->account_rs), config->account_rs) ||
         !copy_field(client->public_key_hex, sizeof(client->public_key_hex), config->public_key_hex) ||
@@ -509,7 +772,7 @@ fm_status fm_signaai_sign_broadcast(
     fm_error *err
 );
 int fm_signaai_json_i64(const fm_value *obj, const char *key, int64_t *out);
-const char *fm_signaai_json_str(const fm_value *obj, const char *key);
+int fm_signaai_json_u64(const fm_value *obj, const char *key, uint64_t *out);const char *fm_signaai_json_str(const fm_value *obj, const char *key);
 int fm_signaai_json_truthy(const fm_value *obj, const char *key);
 fm_status fm_signaai_form_add(char *out, size_t cap, size_t *used, const char *key, const char *value, fm_error *err);
 
@@ -538,6 +801,13 @@ fm_signaai_escrow *fm_signaai_alloc_escrow(fm_signaai *client)
         }
     }
     return NULL;
+}
+
+void fm_signaai_free_escrow(fm_signaai_escrow *escrow)
+{
+    if (escrow != NULL) {
+        memset(escrow, 0, sizeof(*escrow));
+    }
 }
 
 const char *fm_signaai_account(const fm_signaai *client)
@@ -589,6 +859,11 @@ fm_status fm_signaai_sign_broadcast(
 int fm_signaai_json_i64(const fm_value *obj, const char *key, int64_t *out)
 {
     return json_i64_field(obj, key, out);
+}
+
+int fm_signaai_json_u64(const fm_value *obj, const char *key, uint64_t *out)
+{
+    return json_u64_field(obj, key, out);
 }
 
 const char *fm_signaai_json_str(const fm_value *obj, const char *key)

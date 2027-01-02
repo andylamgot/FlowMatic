@@ -1,6 +1,8 @@
 #include "internal.h"
 
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void set_err(fm_error *err, fm_status code, const char *msg)
@@ -21,11 +23,43 @@ static const char *spec_str(const fm_value *spec, const char *key, const char *f
 
 static int64_t spec_i64(const fm_value *spec, const char *key, int64_t fallback)
 {
-    int64_t v = 0;
-    if (fm_value_as_int(fm_value_map_get(spec, key), &v)) {
-        return v;
+    const fm_value *v = fm_value_map_get(spec, key);
+    int64_t n = 0;
+    const char *s;
+    char *end = NULL;
+    if (fm_value_as_int(v, &n)) {
+        return n;
     }
-    return fallback;
+    s = fm_value_as_string(v);
+    if (s == NULL || s[0] == '\0') {
+        return fallback;
+    }
+    n = strtoll(s, &end, 10);
+    if (end == s || (end != NULL && *end != '\0')) {
+        return fallback;
+    }
+    return n;
+}
+
+static void spec_amount(const fm_value *spec, char *out, size_t cap)
+{
+    const fm_value *v = fm_value_map_get(spec, "amount");
+    const char *s = fm_value_as_string(v);
+    int64_t n = 0;
+    double f = 0;
+    if (s != NULL && s[0] != '\0') {
+        snprintf(out, cap, "%s", s);
+        return;
+    }
+    if (fm_value_as_int(v, &n)) {
+        snprintf(out, cap, "%lld", (long long)n);
+        return;
+    }
+    if (fm_value_as_float(v, &f)) {
+        snprintf(out, cap, "%.8f", f);
+        return;
+    }
+    snprintf(out, cap, "1");
 }
 
 static const fm_signaai_node_cfg *cfg_of(fm_node *node, void *user)
@@ -254,7 +288,7 @@ static fm_status create_exec(fm_node *node, void *user, const fm_value *prep_res
     const char *worker = cfg != NULL ? cfg->worker : "";
     const char *amount = cfg != NULL ? cfg->amount : "1";
     int64_t current_block = 0;
-    int64_t worker_id = 0;
+    uint64_t worker_id = 0;
     int64_t amount_nqt = 0;
     int64_t deadline_block;
     size_t used = 0;
@@ -291,18 +325,25 @@ static fm_status create_exec(fm_node *node, void *user, const fm_value *prep_res
     if (fm_signaai_http_call(client, "GET", query, 0, &account, err) != FM_OK) {
         return err != NULL ? err->code : FM_ERR_EXEC;
     }
-    if (!fm_signaai_json_i64(account, "account", &worker_id)) {
+    if (!fm_signaai_json_u64(account, "account", &worker_id)) {
         fm_value_destroy(account);
         set_err(err, FM_ERR_EXEC, "worker account id missing");
         return FM_ERR_EXEC;
     }
     fm_value_destroy(account);
+    slot = fm_signaai_alloc_escrow(client);
+    if (slot == NULL) {
+        set_err(err, FM_ERR_LIMIT, "too many live escrows");
+        return FM_ERR_LIMIT;
+    }
     if (fm_signaai_make_preimage(client, preimage, err) != FM_OK) {
+        fm_signaai_free_escrow(slot);
         return err != NULL ? err->code : FM_ERR_EXEC;
     }
     deadline_block = current_block + deadline_blocks(cfg != NULL ? cfg->deadline_minutes : 1440);
-    if (fm_signaai_at_data_field(preimage, worker_id, deadline_block, data_hex, err) != FM_OK) {
+    if (fm_signaai_at_data_field(preimage, (int64_t)worker_id, deadline_block, data_hex, err) != FM_OK) {
         memset(preimage, 0, sizeof(preimage));
+        fm_signaai_free_escrow(slot);
         return err != NULL ? err->code : FM_ERR_EXEC;
     }
     used = 0;
@@ -319,10 +360,12 @@ static fm_status create_exec(fm_node *node, void *user, const fm_value *prep_res
         fm_signaai_form_add(form, sizeof(form), &used, "deadline", "1440", err) != FM_OK ||
         fm_signaai_form_add(form, sizeof(form), &used, "publicKey", fm_signaai_public_key(client), err) != FM_OK) {
         memset(preimage, 0, sizeof(preimage));
+        fm_signaai_free_escrow(slot);
         return err != NULL ? err->code : FM_ERR_LIMIT;
     }
     if (fm_signaai_sign_broadcast(client, form, 0, deploy_tx, sizeof(deploy_tx), err) != FM_OK) {
         memset(preimage, 0, sizeof(preimage));
+        fm_signaai_free_escrow(slot);
         return err != NULL ? err->code : FM_ERR_EXEC;
     }
     used = 0;
@@ -330,37 +373,53 @@ static fm_status create_exec(fm_node *node, void *user, const fm_value *prep_res
     if (fm_signaai_form_add(query, sizeof(query), &used, "requestType", "getAccountATs", err) != FM_OK ||
         fm_signaai_form_add(query, sizeof(query), &used, "account", fm_signaai_account(client), err) != FM_OK) {
         memset(preimage, 0, sizeof(preimage));
+        fm_signaai_free_escrow(slot);
         return FM_ERR_LIMIT;
     }
     if (fm_signaai_http_call(client, "GET", query, 0, &ats, err) != FM_OK) {
         memset(preimage, 0, sizeof(preimage));
+        fm_signaai_free_escrow(slot);
         return err != NULL ? err->code : FM_ERR_EXEC;
     }
     {
         const fm_value *list = fm_value_map_get(ats, "ats");
+        const char *first_match = NULL;
         if (list != NULL && fm_value_kind_of(list) == FM_LIST) {
             for (i = 0; i < fm_value_list_len(list); i++) {
                 const fm_value *at = fm_value_list_get(list, i);
                 const char *name = fm_signaai_json_str(at, "name");
                 const char *at_rs = fm_signaai_json_str(at, "atRS");
+                const char *at_id = fm_signaai_json_str(at, "at");
                 if (name != NULL && strcmp(name, "SignaAIEscrow") == 0 && at_rs != NULL) {
-                    snprintf(at_address, sizeof(at_address), "%s", at_rs);
+                    if (at_id != NULL && strcmp(at_id, deploy_tx) == 0) {
+                        snprintf(at_address, sizeof(at_address), "%s", at_rs);
+                        break;
+                    }
+                    if (first_match == NULL) {
+                        first_match = at_rs;
+                    }
                 }
             }
+        }
+        if (at_address[0] == '\0' && first_match != NULL) {
+            snprintf(at_address, sizeof(at_address), "%s", first_match);
         }
     }
     fm_value_destroy(ats);
     if (at_address[0] == '\0') {
         memset(preimage, 0, sizeof(preimage));
+        fm_signaai_free_escrow(slot);
         set_err(err, FM_ERR_EXEC, "deployed AT address not found");
         return FM_ERR_EXEC;
     }
     if (send_money(client, at_address, amount_nqt, NULL, 1, 0, money_tx, sizeof(money_tx), err) != FM_OK) {
         memset(preimage, 0, sizeof(preimage));
+        fm_signaai_free_escrow(slot);
         return err != NULL ? err->code : FM_ERR_EXEC;
     }
     if (fm_signaai_random_hex(escrow_id, 8, err) != FM_OK) {
         memset(preimage, 0, sizeof(preimage));
+        fm_signaai_free_escrow(slot);
         return err != NULL ? err->code : FM_ERR_EXEC;
     }
     fm_signaai_sha256_hex(task, strlen(task), task_hash_full);
@@ -380,18 +439,14 @@ static fm_status create_exec(fm_node *node, void *user, const fm_value *prep_res
         ) != FM_OK ||
         fm_signaai_build_escrow_fund(escrow_id, fund_msg, sizeof(fund_msg), err) != FM_OK) {
         memset(preimage, 0, sizeof(preimage));
+        fm_signaai_free_escrow(slot);
         return err != NULL ? err->code : FM_ERR_EXEC;
     }
     if (send_text_message(client, fm_signaai_account(client), create_msg, 0, record_tx, sizeof(record_tx), err) != FM_OK ||
         send_text_message(client, at_address, fund_msg, 0, fund_msg_tx, sizeof(fund_msg_tx), err) != FM_OK) {
         memset(preimage, 0, sizeof(preimage));
+        fm_signaai_free_escrow(slot);
         return err != NULL ? err->code : FM_ERR_EXEC;
-    }
-    slot = fm_signaai_alloc_escrow(client);
-    if (slot == NULL) {
-        memset(preimage, 0, sizeof(preimage));
-        set_err(err, FM_ERR_LIMIT, "too many live escrows");
-        return FM_ERR_LIMIT;
     }
     fm_signaai_escrow_fill(
         slot,
@@ -478,7 +533,11 @@ static fm_status release_exec(fm_node *node, void *user, const fm_value *prep_re
         return FM_ERR_NOT_FOUND;
     }
     preimage = fm_signaai_escrow_preimage(slot);
-    n = strlen(preimage);
+    n = preimage != NULL ? strlen(preimage) : 0;
+    if (n != 64) {
+        set_err(err, FM_ERR_EXEC, "escrow preimage is not available");
+        return FM_ERR_EXEC;
+    }
     memset(padded, '0', 64);
     padded[64] = '\0';
     memcpy(padded, preimage, n < 64 ? n : 64);
@@ -508,7 +567,7 @@ static fm_status release_exec(fm_node *node, void *user, const fm_value *prep_re
         send_text_message(client, fm_signaai_account(client), release_msg, 0, release_tx, sizeof(release_tx), err) != FM_OK) {
         return err != NULL ? err->code : FM_ERR_EXEC;
     }
-    fm_signaai_escrow_clear_preimage(slot);
+    fm_signaai_free_escrow(slot);
     *exec_out = fm_value_map();
     if (*exec_out == NULL ||
         fm_value_map_set(*exec_out, "release_tx", fm_value_string(release_tx), err) != FM_OK) {
@@ -572,7 +631,7 @@ static fm_status refund_exec(fm_node *node, void *user, const fm_value *prep_res
         return err != NULL ? err->code : FM_ERR_EXEC;
     }
     if (slot != NULL) {
-        fm_signaai_escrow_clear_preimage(slot);
+        fm_signaai_free_escrow(slot);
     }
     *exec_out = fm_value_map();
     if (*exec_out == NULL ||
@@ -619,7 +678,6 @@ static void copy_cap(char *dst, size_t cap, const char *src)
 static fm_status apply_spec(fm_signaai *client, fm_node *node, const fm_value *spec, fm_error *err)
 {
     fm_signaai_node_cfg cfg;
-    const char *amount = spec_str(spec, "amount", NULL);
     memset(&cfg, 0, sizeof(cfg));
     copy_cap(cfg.content_key, sizeof(cfg.content_key), spec_str(spec, "content_key", "answer"));
     copy_cap(cfg.sources, sizeof(cfg.sources), spec_str(spec, "sources", ""));
@@ -628,11 +686,7 @@ static fm_status apply_spec(fm_signaai *client, fm_node *node, const fm_value *s
     copy_cap(cfg.task_key, sizeof(cfg.task_key), spec_str(spec, "task_key", "prompt"));
     copy_cap(cfg.reason, sizeof(cfg.reason), spec_str(spec, "reason", "rejected"));
     cfg.deadline_minutes = spec_i64(spec, "deadline_minutes", 1440);
-    if (amount != NULL) {
-        copy_cap(cfg.amount, sizeof(cfg.amount), amount);
-    } else {
-        copy_cap(cfg.amount, sizeof(cfg.amount), "1");
-    }
+    spec_amount(spec, cfg.amount, sizeof(cfg.amount));
     return fm_signaai_bind_node(client, node, &cfg, err);
 }
 

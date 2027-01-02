@@ -23,9 +23,9 @@ The module does not open sockets and does not take a passphrase. The caller supp
 - `fm_signaai_sign_fn` for the payer
 - optional `worker_sign` for the escrow worker
 
-The module converts SIGNA to NQT, fails over across the configured nodes, builds unsigned transactions with the account public key, asks the signer for signed bytes, and broadcasts them. Passphrases and private keys stay in the caller.
+The module converts SIGNA to NQT, fails over across the configured nodes, builds unsigned transactions with the account public key, asks the signer for signed bytes, and broadcasts them. A JSON node error fails over to the next node. A protocol rejection such as insufficient funds is reported without trying the other nodes. An empty or non-hex signer result fails and is not broadcast. Passphrases and private keys stay in the caller.
 
-Default network is testnet (`https://europe3.testnet.signum.network`). Mainnet nodes are used only when `network` is `mainnet` and `allow_mainnet` is 1.
+Default network is testnet (`https://europe3.testnet.signum.network`). Any mainnet node requires `allow_mainnet` set to 1, including a custom `nodes` URL whose host is a known mainnet node or whose `getConstants` response is not testnet. A node that cannot be verified as testnet is refused unless `allow_mainnet` is 1.
 
 ## Node types
 
@@ -46,7 +46,7 @@ The stamp message is the same format SignaAI's verifier parses. Sources are spli
 
 ## Escrow contract
 
-The AT releases when the worker submits the preimage whose SHA-256 matches the deployed data field. After the deadline block the AT refunds the payer. Deadline length is `max(1, ceil(minutes / 4))` blocks, matching SignaAI. A dispute before the deadline cannot pull funds out of the AT early; the refund node records the SignaAI arbitration and refund messages and withholds the preimage.
+The AT releases when the worker submits the preimage whose SHA-256 matches the deployed data field. Create funds the AT whose creation id matches the deploy transaction, or the first `SignaAIEscrow` AT when the node omits that id. After the deadline block the AT refunds the payer. Deadline length is `max(1, ceil(minutes / 4))` blocks, matching SignaAI. A dispute before the deadline cannot pull funds out of the AT early; the refund node records the SignaAI arbitration and refund messages and drops the preimage so a later release cannot submit it.
 
 ## Compatibility check
 
