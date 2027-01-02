@@ -46,7 +46,7 @@ print(shared.string("message") ?? "")
 - A node runs `prep`, `exec`, and `post`. `post` returns an action. A missing successor ends the run.
 - `maxRetries` is the total number of `exec` attempts. `wait` pauses between failures. `execFallback` runs after the last failure.
 - Params and retry counters live on the run, so concurrent tenants can share one compiled graph. `node.run` copies params into that run, then writes the mutated params back, matching Kotlin `Node.run`.
-- `WorkflowCompiler` reads `start_node_id`, `nodes`, and `edges`. A `null` target ends the run. Missing start nodes, dangling edges, and unknown types throw `WorkflowCompileError`. Numeric ids and string `timeout_ms` / `max_steps` follow the Kotlin compiler. Fractional limits are ignored. `edges: null` is rejected.
+- `WorkflowCompiler` reads `start_node_id`, `nodes`, and `edges`. A `null` target ends the run. Missing start nodes, dangling edges, and unknown types throw `WorkflowCompileError`. Numeric ids keep the JSON primitive text, matching Kotlin. Whole-number scientific notation such as `1e2` is accepted for limits. Fractional limits and `max_steps` values outside the 32-bit Int range are ignored. `edges: null` is rejected.
 - `RunLimits` defaults to a 30 second timeout and 1,000 steps.
 
 ## Swift differences

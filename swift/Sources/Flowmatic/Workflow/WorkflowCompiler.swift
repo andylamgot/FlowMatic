@@ -22,19 +22,14 @@ public struct WorkflowCompiler: Sendable {
     }
 
     public func compile(_ data: Data) throws -> CompiledWorkflow {
-        let decoded: JSONValue
-        do {
-            decoded = try JSONDecoder().decode(JSONValue.self, from: data)
-        } catch {
-            throw WorkflowCompileError("Workflow JSON is invalid: \(error.localizedDescription)")
-        }
+        let decoded = try parseCompilerJSON(data)
         guard case .object(let definition) = decoded else {
             throw WorkflowCompileError("Workflow JSON is invalid: expected an object")
         }
-        return try compile(definition, raw: data)
+        return try compile(definition)
     }
 
-    private func compile(_ definition: [String: JSONValue], raw: Data) throws -> CompiledWorkflow {
+    private func compile(_ definition: [String: CompilerJSON]) throws -> CompiledWorkflow {
         guard let startNodeId = primitiveContent(definition["start_node_id"]), !startNodeId.isEmpty else {
             throw WorkflowCompileError("Workflow is missing start_node_id")
         }
@@ -71,7 +66,10 @@ public struct WorkflowCompiler: Sendable {
             var fields = spec
             fields.removeValue(forKey: "id")
             fields.removeValue(forKey: "type")
-            nodes[id] = try registry.create(type, spec: NodeSpec(id: id, type: type, fields: fields))
+            nodes[id] = try registry.create(
+                type,
+                spec: NodeSpec(id: id, type: type, fields: fields.mapValues { $0.toJSONValue() })
+            )
         }
 
         guard let start = nodes[startNodeId] else {
@@ -105,7 +103,7 @@ public struct WorkflowCompiler: Sendable {
             sourceNode.next(targetNode, action: action)
         }
 
-        let limits = try readLimits(definition, raw: raw)
+        let limits = try readLimits(definition)
         let flow = try Flow(start: start, limits: limits)
         return CompiledWorkflow(
             flow: flow,
@@ -115,7 +113,7 @@ public struct WorkflowCompiler: Sendable {
         )
     }
 
-    private func edgeList(_ value: JSONValue?) throws -> [JSONValue] {
+    private func edgeList(_ value: CompilerJSON?) throws -> [CompilerJSON] {
         guard let value else { return [] }
         if case .null = value {
             throw WorkflowCompileError("Workflow JSON is invalid: edges must be an array")
@@ -126,47 +124,28 @@ public struct WorkflowCompiler: Sendable {
         return edges
     }
 
-    private func readLimits(_ definition: [String: JSONValue], raw: Data) throws -> RunLimits {
+    private func readLimits(_ definition: [String: CompilerJSON]) throws -> RunLimits {
         let defaults = RunLimits.default
-        let rawObject = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]
         let timeout: Duration
-        if isFractionalJSONNumber(rawObject?["timeout_ms"]) {
-            timeout = defaults.timeout
-        } else if let timeoutMs = integerValue(definition["timeout_ms"]) {
+        if let timeoutMs = kotlinLong(definition["timeout_ms"]) {
             timeout = .milliseconds(timeoutMs)
         } else {
             timeout = defaults.timeout
         }
-        let maxSteps: Int
-        if isFractionalJSONNumber(rawObject?["max_steps"]) {
-            maxSteps = defaults.maxSteps
-        } else {
-            maxSteps = integerValue(definition["max_steps"]) ?? defaults.maxSteps
-        }
+        let maxSteps = kotlinInt(definition["max_steps"]) ?? defaults.maxSteps
         return try RunLimits(timeout: timeout, maxSteps: maxSteps)
     }
 }
 
-private func isFractionalJSONNumber(_ value: Any?) -> Bool {
-    guard let number = value as? NSNumber else { return false }
-    let type = String(cString: number.objCType)
-    return type == "d" || type == "f"
-}
-
-private func primitiveContent(_ value: JSONValue?) -> String? {
+private func primitiveContent(_ value: CompilerJSON?) -> String? {
     guard let value else { return nil }
     switch value {
     case .null:
         return nil
     case .string(let text):
         return text
-    case .int(let number):
-        return String(number)
-    case .double(let number):
-        if number.rounded() == number, let whole = Int(exactly: number) {
-            return String(whole)
-        }
-        return String(number)
+    case .number(let literal):
+        return literal
     case .bool(let flag):
         return flag ? "true" : "false"
     case .array, .object:
@@ -174,14 +153,22 @@ private func primitiveContent(_ value: JSONValue?) -> String? {
     }
 }
 
-private func integerValue(_ value: JSONValue?) -> Int? {
+private func kotlinLong(_ value: CompilerJSON?) -> Int64? {
     guard let value else { return nil }
     switch value {
-    case .int(let number):
-        return number
-    case .string(let text):
-        return Int(text)
-    case .double, .bool, .null, .array, .object:
+    case .number(let literal), .string(let literal):
+        return parseKotlinLongLiteral(literal)
+    case .null, .bool, .array, .object:
+        return nil
+    }
+}
+
+private func kotlinInt(_ value: CompilerJSON?) -> Int? {
+    guard let value else { return nil }
+    switch value {
+    case .number(let literal), .string(let literal):
+        return parseKotlinIntLiteral(literal)
+    case .null, .bool, .array, .object:
         return nil
     }
 }

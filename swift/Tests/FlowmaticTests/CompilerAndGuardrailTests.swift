@@ -106,6 +106,37 @@ final class CompilerAndGuardrailTests: XCTestCase {
         let last = try await numericTarget.flow.run(shared)
         XCTAssertEqual(last, "SUCCESS")
         XCTAssertEqual(shared.int("echo"), 1)
+
+        let scientificTimeout = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"timeout_ms":1e2}"#
+        )
+        XCTAssertEqual(scientificTimeout.limits.timeout, .milliseconds(100))
+
+        let scientificSteps = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"max_steps":1e1}"#
+        )
+        XCTAssertEqual(scientificSteps.limits.maxSteps, 10)
+
+        let stringScientificTimeout = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"timeout_ms":"1e2"}"#
+        )
+        XCTAssertEqual(stringScientificTimeout.limits.timeout, .milliseconds(100))
+
+        let decimalStart = try compiler.compile(
+            #"{"start_node_id":1.0,"nodes":[{"id":"1.0","type":"Echo"}]}"#
+        )
+        XCTAssertEqual(decimalStart.startNodeId, "1.0")
+
+        XCTAssertThrowsError(
+            try compiler.compile(#"{"start_node_id":1.0,"nodes":[{"id":1,"type":"Echo"}]}"#)
+        ) { error in
+            XCTAssertTrue((error as? WorkflowCompileError)?.message.contains("1.0") == true)
+        }
+
+        let overflowSteps = try compiler.compile(
+            #"{"start_node_id":"a","nodes":[{"id":"a","type":"Echo"}],"max_steps":2147483648}"#
+        )
+        XCTAssertEqual(overflowSteps.limits.maxSteps, 1000)
     }
 
     func testMaxStepsStopsCyclicFlow() async throws {
