@@ -1,8 +1,8 @@
 # Smart contracts (Solidity / EVM)
 
-Flowmatic can run a workflow as an EVM smart contract. The engine lives in the `solidity/` folder of [the Flowmatic repository](https://github.com/andylamgot/FlowMatic). A workflow is a graph of nodes and action-labelled edges stored on-chain. Each transaction advances a run as a state machine.
+Flowmatic can run a workflow as an EVM smart contract. The engine lives in the `onchain/evm-solidity/` folder of [the Flowmatic repository](https://github.com/andylamgot/FlowMatic). A workflow is a graph of nodes and action-labelled edges stored on-chain. Each transaction advances a run as a state machine.
 
-This runtime pairs with the Signum SmartC runtime as an on-chain set. Both keep the same Flowmatic ideas: nodes, action-labelled successors, a `null` / `0` target that ends a run, retries, and a max-steps guard. Action codes match across the two engines: `SUCCESS` 1, `FAIL` 2, `APPROVED` 3, `REJECTED` 4, `RETRY` 5. The JSON converter accepts the same `start_node_id`, `nodes`, and `edges` fields as the [JSON workflow schema](json-workflow.md).
+This runtime pairs with the Signum SmartC runtime as an on-chain set. See [On-chain](onchain.md). Both keep the same Flowmatic ideas: nodes, action-labelled successors, a `null` / `0` target that ends a run, retries, and a max-steps guard. Action codes match across the two engines: `SUCCESS` 1, `FAIL` 2, `APPROVED` 3, `REJECTED` 4, `RETRY` 5. The JSON converter accepts the same `start_node_id`, `nodes`, and `edges` fields as the [JSON workflow schema](json-workflow.md).
 
 ## How the model maps
 
@@ -14,7 +14,7 @@ This runtime pairs with the Signum SmartC runtime as an on-chain set. Both keep 
 | Flow run | `status`, `currentNode`, `steps`, `startedAt`, isolated by `runId`. |
 | Retry | Transfer and adapter nodes retry a failed `exec` up to `maxRetries`. Each attempt counts toward `maxSteps`. A failed check is a branch. |
 | Max steps and timeout | `maxSteps`, `maxStepsPerTx`, `timeoutSeconds`. |
-| JSON compiler | `solidity/tools/json_to_calldata.py` emits `registerWorkflow` calldata. |
+| JSON compiler | `onchain/evm-solidity/tools/json_to_calldata.py` emits `registerWorkflow` calldata. |
 
 Built-in node types:
 
@@ -48,7 +48,7 @@ A missing successor, or a target of `0`, ends the run. The run is `DONE` unless 
 ## JSON converter
 
 ```bash
-cd solidity
+cd onchain/evm-solidity
 python3 tools/json_to_calldata.py examples/approval.json --out examples/approval.calldata.json
 ```
 
@@ -59,7 +59,7 @@ The converter validates the same graph rules as the Kotlin compiler: missing sta
 Foundry is required. Nothing in this folder deploys to a network, and the repository stores no keys.
 
 ```bash
-cd solidity
+cd onchain/evm-solidity
 forge install foundry-rs/forge-std --no-git
 forge build
 forge test

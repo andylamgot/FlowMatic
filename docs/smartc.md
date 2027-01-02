@@ -1,6 +1,6 @@
 # Smart contracts (Signum SmartC)
 
-Flowmatic can run a small workflow as a Signum smart contract. The contract is written in SmartC, the restricted C dialect compiled by [SmartC](https://github.com/deleterium/SmartC) (`smartc-signum-compiler`). Source, examples, the JSON converter, and simulator tests live in the `smartc/` folder of [the Flowmatic repository](https://github.com/andylamgot/FlowMatic).
+Flowmatic can run a small workflow as a Signum smart contract. See [On-chain](onchain.md). The contract is written in SmartC, the restricted C dialect compiled by [SmartC](https://github.com/deleterium/SmartC) (`smartc-signum-compiler`). Source, examples, the JSON converter, and simulator tests live in the `onchain/signum-smartc/` folder of [the Flowmatic repository](https://github.com/andylamgot/FlowMatic).
 
 A Signum contract wakes when an incoming transaction pays at least its activation amount. Each wake-up runs until the contract sleeps, and the chain charges a fee for every instruction. Flowmatic therefore keeps the graph in fixed tables and advances a step machine one transaction at a time.
 
@@ -15,7 +15,7 @@ A Signum contract wakes when an incoming transaction pays at least its activatio
 | Retry | `nodeRetry`. Only `SendSigna` and `SendToken` retry a `FAIL`. A failed check is a branch. |
 | Batch node | `Batch` increments a slot and returns `RETRY` until the count reaches the limit. |
 | Max steps and timeout | `maxSteps`, `maxStepsPerTx`, `timeoutBlocks`. |
-| JSON compiler | `smartc/tools/json-to-smartc.mjs` bakes a graph into the runtime, or emits owner configuration transactions. |
+| JSON compiler | `onchain/signum-smartc/tools/json-to-smartc.mjs` bakes a graph into the runtime, or emits owner configuration transactions. |
 
 Action codes are `long` constants: `SUCCESS` 1, `FAIL` 2, `APPROVED` 3, `REJECTED` 4, `RETRY` 5, `WAIT` 99. A missing edge ends the run. The run is `DONE` unless the last action was `FAIL`.
 
@@ -69,14 +69,14 @@ The compiled program must fit in 10240 bytes. The runtime template and the examp
 
 ## Examples
 
-- `smartc/examples/approval.smart.c` — linear approval. Check the payment, wait for the owner, pay 0.25 SIGNA to the starter, or emit a reject notice.
-- `smartc/examples/branching.smart.c` — `CheckGe` on `shared[0]`. Success stores 100. Fail stores 200. Both paths emit a notice.
-- `smartc/examples/cycle.smart.c` — a self-edge that stops when `maxSteps` is 3.
+- `onchain/signum-smartc/examples/approval.smart.c` — linear approval. Check the payment, wait for the owner, pay 0.25 SIGNA to the starter, or emit a reject notice.
+- `onchain/signum-smartc/examples/branching.smart.c` — `CheckGe` on `shared[0]`. Success stores 100. Fail stores 200. Both paths emit a notice.
+- `onchain/signum-smartc/examples/cycle.smart.c` — a self-edge that stops when `maxSteps` is 3.
 
 Regenerate a baked contract from JSON:
 
 ```bash
-cd smartc
+cd onchain/signum-smartc
 npm ci
 node tools/json-to-smartc.mjs examples/approval.json \
   --out examples/approval.smart.c \
@@ -88,14 +88,14 @@ The JSON uses the same `start_node_id`, `nodes`, and `edges` fields as the [JSON
 ## Open an example in SmartC Studio
 
 1. Open [SmartC Studio](https://smartc-studio.signum-network.dev/) or the [SmartC web IDE](https://smartc.signum-network.dev/). The Studio quick start is at [docs.smartc-studio.signum-network.dev](https://docs.smartc-studio.signum-network.dev/quick-start/).
-2. Create a SmartC contract and paste `smartc/examples/approval.smart.c` or `smartc/examples/branching.smart.c`.
+2. Create a SmartC contract and paste `onchain/signum-smartc/examples/approval.smart.c` or `onchain/signum-smartc/examples/branching.smart.c`.
 3. Compile with SmartC 2.3.0. Confirm the code size is at most 10240 bytes.
-4. To try the runtime without a baked graph, paste `smartc/src/flowmatic.smart.c` and send the transactions in `examples/approval.config.json`.
+4. To try the runtime without a baked graph, paste `onchain/signum-smartc/src/flowmatic.smart.c` and send the transactions in `examples/approval.config.json`.
 
 Local compile and simulation, with no network deploy:
 
 ```bash
-cd smartc
+cd onchain/signum-smartc
 npm ci
 npm run compile
 npm test

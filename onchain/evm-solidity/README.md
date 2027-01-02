@@ -1,6 +1,6 @@
 # Flowmatic Solidity
 
-EVM runtime for running a Flowmatic workflow as a smart contract.
+EVM runtime for running a Flowmatic workflow as a smart contract. Source lives in `onchain/evm-solidity/`.
 
 - Engine: `src/FlowmaticEngine.sol`
 - Adapter interface: `src/IFlowmaticNode.sol`

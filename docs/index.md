@@ -2,7 +2,7 @@
 
 Flowmatic is a small Kotlin runtime for action-based workflows. A node reads a shared store, runs compute, writes results, and returns an action. A flow follows those actions until an edge ends the run.
 
-The same core compiles to the JVM for tests and services, and to JavaScript for Cloudflare Workers. A SmartC runtime in `smartc/` runs a fixed-size graph as a Signum smart contract. A Solidity engine in `solidity/` runs the same action-graph model on EVM chains.
+The same core compiles to the JVM for tests and services, and to JavaScript for Cloudflare Workers. Optional on-chain engines live under `onchain/`: SmartC for Signum and Solidity for EVM chains. See [On-chain](onchain.md).
 
 - Source: [https://github.com/andylamgot/FlowMatic](https://github.com/andylamgot/FlowMatic)
 - Docs: [https://andylamgot.github.io/FlowMatic/](https://andylamgot.github.io/FlowMatic/)

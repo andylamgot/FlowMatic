@@ -6,6 +6,52 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      solidity: ${{ steps.filter.outputs.solidity }}
+      smartc: ${{ steps.filter.outputs.smartc }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "solidity=true" >> "$GITHUB_OUTPUT"
+            echo "smartc=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="${{ github.event.pull_request.base.sha }}"
+          git diff --name-only "$base"...HEAD > /tmp/changed.txt
+          cat /tmp/changed.txt
+          if grep -Eq '^(onchain/evm-solidity/|onchain/README\.md$|\.github/workflows/ci\.yml$)' /tmp/changed.txt; then
+            echo "solidity=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "solidity=false" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -Eq '^(onchain/signum-smartc/|onchain/README\.md$|\.github/workflows/ci\.yml$)' /tmp/changed.txt; then
+            echo "smartc=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "smartc=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  layout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: On-chain folders
+        run: |
+          test ! -e solidity
+          test ! -e smartc
+          test -f onchain/README.md
+          test -d onchain/evm-solidity
+          test -d onchain/signum-smartc
+          if grep -RInE '`solidity/`|`smartc/`|cd solidity|cd smartc' README.md mkdocs.yml docs onchain --exclude-dir=lib --exclude-dir=out --exclude-dir=cache --exclude-dir=node_modules; then
+            echo "Stale on-chain path found"
+            exit 1
+          fi
+
   kotlin:
     runs-on: ubuntu-latest
     steps:
@@ -31,10 +77,12 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
 
   solidity:
+    needs: changes
+    if: needs.changes.outputs.solidity == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: solidity
+        working-directory: onchain/evm-solidity
     steps:
       - uses: actions/checkout@v4
       - uses: foundry-rs/foundry-toolchain@v1
@@ -53,28 +101,30 @@ jobs:
           python3 tools/json_to_calldata.py examples/cycle.json --out /tmp/cycle.calldata.json
       - name: Build
         run: forge build
-      - name: Test
-        run: forge test
+      - name: Test and fuzz
+        run: forge test --fuzz-runs 256
       - name: Branding
         working-directory: .
         run: |
-          if grep -RInE 'PocketFlow|Pocket Flow|the-pocket|zacharyhuang' solidity docs/solidity.md README.md mkdocs.yml; then
+          if grep -RInE --exclude-dir=lib --exclude-dir=out --exclude-dir=cache --exclude-dir=node_modules 'PocketFlow|Pocket Flow|the-pocket|zacharyhuang' onchain docs README.md mkdocs.yml; then
             echo "Forbidden branding found"
             exit 1
           fi
 
   smartc:
+    needs: changes
+    if: needs.changes.outputs.smartc == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: smartc
+        working-directory: onchain/signum-smartc
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: smartc/package-lock.json
+          cache-dependency-path: onchain/signum-smartc/package-lock.json
       - name: Install SmartC compiler and simulator
         run: npm ci
       - name: Compile every contract
