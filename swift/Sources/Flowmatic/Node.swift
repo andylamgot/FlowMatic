@@ -1,5 +1,3 @@
-import Synchronization
-
 open class Node: @unchecked Sendable {
     public let maxRetries: Int
     public let wait: Duration

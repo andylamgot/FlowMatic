@@ -1,5 +1,4 @@
-import Flowmatic
-import Synchronization
+@testable import Flowmatic
 import XCTest
 
 final class CoreTests: XCTestCase {

@@ -1,5 +1,3 @@
-import Synchronization
-
 public struct NodeSpec: Sendable {
     public let id: String
     public let type: String

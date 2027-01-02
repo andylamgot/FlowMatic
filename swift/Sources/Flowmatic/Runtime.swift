@@ -1,5 +1,3 @@
-import Synchronization
-
 final class RetrySlot: Sendable {
     private let value: Mutex<Int>
 

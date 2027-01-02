@@ -1,4 +1,19 @@
-import Synchronization
+import Foundation
+
+final class Mutex<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ initialValue: Value) {
+        self.value = initialValue
+    }
+
+    func withLock<Result>(_ body: (inout Value) throws -> Result) rethrows -> Result {
+        lock.lock()
+        defer { lock.unlock() }
+        return try body(&value)
+    }
+}
 
 public protocol BatchItems: Sendable {
     var batchItems: [any Sendable] { get }

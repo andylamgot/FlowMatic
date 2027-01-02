@@ -7,7 +7,7 @@ Flowmatic ships a Swift package in [`swift/`](https://github.com/andylamgot/Flow
 
 ## Install
 
-Swift 6 or newer is required. The package has no third-party dependencies.
+Swift 6 or newer is required. The package supports iOS 16, macOS 13, and Linux, and has no third-party dependencies.
 
 ```bash
 git clone https://github.com/andylamgot/FlowMatic.git

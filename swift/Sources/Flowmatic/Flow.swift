@@ -1,5 +1,3 @@
-import Synchronization
-
 open class Flow: Node, @unchecked Sendable {
     private let limitsBox: Mutex<RunLimits>
     private let startNodeBox: Mutex<Node?>
