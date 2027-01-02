@@ -1,12 +1,12 @@
 # Flowmatic
 
-Production Kotlin runtime for action-based workflows, with a JSON compiler and a Cloudflare Worker.
+Production Kotlin runtime for action-based workflows, with a JSON compiler and a Cloudflare Worker. A Swift package in `swift/` runs the same graphs on iOS, macOS, and Linux.
 
 [Docs](https://andylamgot.github.io/FlowMatic/) · [Repository](https://github.com/andylamgot/FlowMatic)
 
 ## What it is
 
-A node reads a shared store, runs compute, writes results, and returns an action. A flow follows those actions until an edge ends. The same core runs on the JVM and compiles to JavaScript for Cloudflare Workers.
+A node reads a shared store, runs compute, writes results, and returns an action. A flow follows those actions until an edge ends. The Kotlin core runs on the JVM and compiles to JavaScript for Cloudflare Workers. The Swift package uses async/await for on-device agents.
 
 ## Quick start
 
@@ -25,6 +25,18 @@ Flow(HelloNode()).run(shared)
 ```
 
 See [examples/](examples/) for branching, batch map-reduce, and JSON workflows.
+
+## Swift
+
+Swift 6+ is required.
+
+```bash
+cd swift
+swift test
+swift run OnDeviceAgent
+```
+
+Details: [Swift](https://andylamgot.github.io/FlowMatic/swift/).
 
 ## Cloudflare
 
@@ -58,6 +70,7 @@ Details: [Smart contracts (Signum SmartC)](https://andylamgot.github.io/FlowMati
 - [Deploying on Cloudflare](https://andylamgot.github.io/FlowMatic/cloudflare/)
 - [Smart contracts (Signum SmartC)](https://andylamgot.github.io/FlowMatic/smartc/)
 - [API reference](https://andylamgot.github.io/FlowMatic/api/)
+- [Swift](https://andylamgot.github.io/FlowMatic/swift/)
 
 ## License
 
