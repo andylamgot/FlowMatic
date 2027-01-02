@@ -118,33 +118,34 @@ open class ParallelBatchFlow: Flow, @unchecked Sendable {
     override func runInternal(_ shared: SharedStore) async throws -> String? {
         let prepRes = try await prep(shared)
         let batches = try asParamBatches(prepRes)
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            for batchParams in batches {
+        let tables = try await withThrowingTaskGroup(of: (Int, ParamsTable).self) { group in
+            for (index, batchParams) in batches.enumerated() {
                 let merged = params.merging(batchParams)
                 group.addTask {
                     try await Runtime.withFreshBatchContext {
                         _ = try await self.orchestrate(shared, params: merged)
+                        guard let table = Runtime.currentParamsOrNil() else {
+                            throw FlowmaticError("No Flowmatic params table is active")
+                        }
+                        return (index, table)
                     }
                 }
             }
-            try await group.waitForAll()
+            var collected: [Int: ParamsTable] = [:]
+            for try await (index, table) in group {
+                collected[index] = table
+            }
+            return collected
         }
-        if let lastBatch = batches.last {
-            applyBatchParams(params.merging(lastBatch))
+        if let parent = Runtime.currentParamsOrNil() {
+            for index in batches.indices {
+                guard let table = tables[index] else { continue }
+                for (node, batchParams) in table.assignedParams() {
+                    parent.setParams(node, batchParams)
+                }
+            }
         }
         return try await post(shared, prepRes: prepRes, execRes: nil)
-    }
-
-    private func applyBatchParams(_ merged: Params) {
-        guard let start = startNode else { return }
-        var seen: Set<ObjectIdentifier> = []
-        var stack = [start]
-        while let node = stack.popLast() {
-            let id = ObjectIdentifier(node)
-            if !seen.insert(id).inserted { continue }
-            node.setParams(merged)
-            stack.append(contentsOf: node.successorNodes())
-        }
     }
 }
 

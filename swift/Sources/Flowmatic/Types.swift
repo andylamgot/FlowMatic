@@ -31,6 +31,23 @@ public struct BatchList: BatchItems {
     }
 }
 
+public struct BatchResults: Sendable {
+    public let values: [(any Sendable)?]
+
+    public init(_ values: [(any Sendable)?]) {
+        self.values = values
+    }
+
+    public var count: Int { values.count }
+
+    public func compactMap<T>(_ transform: (any Sendable) -> T?) -> [T] {
+        values.compactMap { value in
+            guard let value else { return nil }
+            return transform(value)
+        }
+    }
+}
+
 public final class Params: Sendable {
     private let storage: Mutex<[String: any Sendable]>
 

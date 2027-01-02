@@ -85,8 +85,8 @@ public final class ChunkSumNode: BatchNode, @unchecked Sendable {
         prepRes: (any Sendable)?,
         execRes: (any Sendable)?
     ) async throws -> String? {
-        let raw = execRes as? [any Sendable] ?? []
-        shared["chunkSums"] = raw.compactMap { $0 as? Int }
+        let raw = execRes as? BatchResults
+        shared["chunkSums"] = raw?.compactMap { $0 as? Int } ?? []
         return "default"
     }
 }

@@ -54,7 +54,9 @@ print(shared.string("message") ?? "")
 - Every node method is `async throws`. There is no separate `AsyncNode` or `AsyncFlow`.
 - `SharedStore` is a lock-protected class rather than a raw dictionary. Independent key writes are atomic. Read-modify-write of one key must use `withLock`.
 - Concurrent tenants should call `flow.run(shared, params:)` instead of `setParams` then `run`.
-- `ParallelBatchFlow` gives each batch its own params table and retry counter. After the batches finish, `post` sees the last batch params, matching sequential `BatchFlow`.
+- `ParallelBatchFlow` gives each batch its own params table and retry counter. After the batches finish, `post` sees the params sequential `BatchFlow` would leave on each visited node, including nested flows and branches the last batch did not visit.
+- `BatchNode` and `ParallelBatchNode` return `BatchResults`. A `nil` item `exec` stays `nil`, matching Kotlin.
+- A nested `node.run` outside a `Flow` uses that node's local params. Inside a `Flow`, it uses the run params table.
 - Open node classes use `@unchecked Sendable`. Mutable graph wiring is stored behind locks.
 - `then` registers the default edge. `on("action", next)` registers a named edge.
 - Batch `prep` can return `BatchList`, `[String]`, `[Int]`, or `[Params]`.

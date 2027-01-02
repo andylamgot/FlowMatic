@@ -16,13 +16,20 @@ final class RetrySlot: Sendable {
 
 final class ParamsTable: Sendable {
     private let paramsByNode: Mutex<[ObjectIdentifier: Params]>
+    private let nodesById: Mutex<[ObjectIdentifier: Node]>
 
     init() {
         self.paramsByNode = Mutex([:])
+        self.nodesById = Mutex([:])
+    }
+
+    func contains(_ node: Node) -> Bool {
+        paramsByNode.withLock { $0[ObjectIdentifier(node)] != nil }
     }
 
     func params(of node: Node) -> Params {
-        paramsByNode.withLock { table in
+        remember(node)
+        return paramsByNode.withLock { table in
             let key = ObjectIdentifier(node)
             if let existing = table[key] {
                 return existing
@@ -34,7 +41,22 @@ final class ParamsTable: Sendable {
     }
 
     func setParams(_ node: Node, _ params: Params) {
+        remember(node)
         paramsByNode.withLock { $0[ObjectIdentifier(node)] = params.copy() }
+    }
+
+    func assignedParams() -> [(Node, Params)] {
+        let nodes = nodesById.withLock { $0 }
+        return paramsByNode.withLock { table in
+            table.compactMap { key, params in
+                guard let node = nodes[key] else { return nil }
+                return (node, params.copy())
+            }
+        }
+    }
+
+    private func remember(_ node: Node) {
+        nodesById.withLock { $0[ObjectIdentifier(node)] = node }
     }
 }
 

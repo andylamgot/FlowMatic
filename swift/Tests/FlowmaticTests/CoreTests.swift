@@ -60,7 +60,7 @@ final class CoreTests: XCTestCase {
         let node = try NullPrepBatchNode()
         let shared = SharedStore()
         try await node.run(shared)
-        let results = shared["results"] as? [any Sendable]
+        let results = shared["results"] as? BatchResults
         XCTAssertEqual(results?.count, 0)
     }
 
@@ -68,8 +68,33 @@ final class CoreTests: XCTestCase {
         let node = try NullPrepParallelNode()
         let shared = SharedStore()
         try await node.run(shared)
-        let results = shared["results"] as? [any Sendable]
+        let results = shared["results"] as? BatchResults
         XCTAssertEqual(results?.count, 0)
+    }
+
+    func testBatchNodesPreserveNilExecResults() async throws {
+        let sequential = try NilResultBatchNode()
+        let sequentialShared = SharedStore()
+        try await sequential.run(sequentialShared)
+        let sequentialResults = sequentialShared["results"] as? BatchResults
+        XCTAssertEqual(sequentialResults?.count, 1)
+        XCTAssertEqual(sequentialResults?.values.count, 1)
+        if let first = sequentialResults?.values.first {
+            XCTAssertNil(first)
+        } else {
+            XCTFail("missing sequential batch result")
+        }
+
+        let parallel = try NilResultParallelNode()
+        let parallelShared = SharedStore()
+        try await parallel.run(parallelShared)
+        let parallelResults = parallelShared["results"] as? BatchResults
+        XCTAssertEqual(parallelResults?.count, 1)
+        if let first = parallelResults?.values.first {
+            XCTAssertNil(first)
+        } else {
+            XCTFail("missing parallel batch result")
+        }
     }
 
     func testSetParamsCopiesInput() throws {
@@ -224,6 +249,44 @@ private final class FallbackNode: Node, @unchecked Sendable {
         execRes: (any Sendable)?
     ) async throws -> String? {
         shared["result"] = execRes as? String
+        return nil
+    }
+}
+
+private final class NilResultBatchNode: BatchNode, @unchecked Sendable {
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        BatchList(["x"])
+    }
+
+    override func exec(_ prepRes: (any Sendable)?) async throws -> (any Sendable)? {
+        nil
+    }
+
+    override func post(
+        _ shared: SharedStore,
+        prepRes: (any Sendable)?,
+        execRes: (any Sendable)?
+    ) async throws -> String? {
+        shared["results"] = execRes
+        return nil
+    }
+}
+
+private final class NilResultParallelNode: ParallelBatchNode, @unchecked Sendable {
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        BatchList(["x"])
+    }
+
+    override func exec(_ prepRes: (any Sendable)?) async throws -> (any Sendable)? {
+        nil
+    }
+
+    override func post(
+        _ shared: SharedStore,
+        prepRes: (any Sendable)?,
+        execRes: (any Sendable)?
+    ) async throws -> String? {
+        shared["results"] = execRes
         return nil
     }
 }

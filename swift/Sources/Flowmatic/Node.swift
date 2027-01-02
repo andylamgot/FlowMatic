@@ -17,7 +17,9 @@ open class Node: @unchecked Sendable {
 
     public var params: Params {
         if let table = Runtime.currentParamsOrNil() {
-            return table.params(of: self)
+            if Runtime.currentRunOrNil() != nil || table.contains(self) {
+                return table.params(of: self)
+            }
         }
         return localParams
     }
@@ -28,7 +30,8 @@ open class Node: @unchecked Sendable {
 
     public func setParams(_ params: Params?) {
         let copied = (params ?? Params()).copy()
-        if let table = Runtime.currentParamsOrNil() {
+        if let table = Runtime.currentParamsOrNil(),
+           Runtime.currentRunOrNil() != nil || table.contains(self) {
             table.setParams(self, copied)
         } else {
             let snapshot = copied.snapshot()
@@ -64,10 +67,6 @@ open class Node: @unchecked Sendable {
     func successor(for action: String?) -> Node? {
         let key = action ?? "default"
         return successors.withLock { $0[key] }
-    }
-
-    func successorNodes() -> [Node] {
-        successors.withLock { Array($0.values) }
     }
 
     open func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
@@ -117,9 +116,16 @@ open class Node: @unchecked Sendable {
 
     @discardableResult
     public func run(_ shared: SharedStore) async throws -> String? {
-        if Runtime.currentParamsOrNil() != nil {
+        if Runtime.currentRunOrNil() != nil {
             return try await Runtime.withRetrySlot {
                 try await runInternal(shared)
+            }
+        }
+        if Runtime.currentParamsOrNil() != nil {
+            return try await Runtime.$params.withValue(nil) {
+                try await Runtime.withFreshRetry {
+                    try await runInternal(shared)
+                }
             }
         }
         let table = ParamsTable()

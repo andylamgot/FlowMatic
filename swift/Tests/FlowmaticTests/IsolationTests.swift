@@ -163,6 +163,76 @@ final class IsolationTests: XCTestCase {
         XCTAssertEqual(shared.string("postStart"), "b")
         XCTAssertTrue(["a", "b"].contains(shared.string("last")))
     }
+
+    func testNestedNodeRunUsesLocalParamsOutsideAFlow() async throws {
+        let inner = try NestedInnerNode()
+        inner.setParams(["seed": "inner-seed"])
+        let outer = try NestedOuterNode(inner: inner)
+        let shared = SharedStore()
+        try await outer.run(shared)
+        XCTAssertEqual(shared.string("innerSeen"), "inner-seed,mutated")
+        XCTAssertEqual(shared.string("innerAfter"), "inner,seed")
+        XCTAssertEqual(inner.params["seed"] as? String, "inner-seed")
+        XCTAssertEqual(inner.params["inner"] as? String, "mutated")
+    }
+
+    func testNestedNodeRunInsideFlowUsesRunParams() async throws {
+        let inner = try NestedInnerNode()
+        inner.setParams(["seed": "inner-seed"])
+        let outer = try NestedOuterNode(inner: inner)
+        let shared = SharedStore()
+        try await Flow(start: outer).run(shared)
+        XCTAssertEqual(shared.string("innerSeen"), "mutated")
+        XCTAssertEqual(inner.params["seed"] as? String, "inner-seed")
+        XCTAssertNil(inner.params["inner"])
+    }
+
+    func testParallelBatchFlowPostMatchesSequentialVisitedParams() async throws {
+        let sequential = try await branchPostParams(parallel: false)
+        let parallel = try await branchPostParams(parallel: true)
+        XCTAssertEqual(sequential.left, "left")
+        XCTAssertEqual(sequential.right, "right")
+        XCTAssertEqual(parallel.left, sequential.left)
+        XCTAssertEqual(parallel.right, sequential.right)
+
+        let sequentialNested = try await nestedPostParams(parallel: false)
+        let parallelNested = try await nestedPostParams(parallel: true)
+        XCTAssertEqual(sequentialNested, "b")
+        XCTAssertEqual(parallelNested, sequentialNested)
+    }
+
+    private func branchPostParams(parallel: Bool) async throws -> (left: String?, right: String?) {
+        let branch = try BranchKeyNode()
+        let left = try CaptureKeyNode(label: "left")
+        let right = try CaptureKeyNode(label: "right")
+        branch.on("left", left)
+        branch.on("right", right)
+        let flow: Flow
+        if parallel {
+            flow = try BranchParallelBatchFlow(start: branch, left: left, right: right)
+        } else {
+            flow = try BranchSequentialBatchFlow(start: branch, left: left, right: right)
+        }
+        flow.setParams(["tenant": "t"])
+        let shared = SharedStore()
+        try await flow.run(shared)
+        return (shared.string("postLeft"), shared.string("postRight"))
+    }
+
+    private func nestedPostParams(parallel: Bool) async throws -> String? {
+        let innerStart = try CaptureKeyNode(label: "inner")
+        let inner = try Flow(start: innerStart)
+        let flow: Flow
+        if parallel {
+            flow = try NestedParallelBatchFlow(start: inner, innerStart: innerStart)
+        } else {
+            flow = try NestedSequentialBatchFlow(start: inner, innerStart: innerStart)
+        }
+        flow.setParams(["tenant": "t"])
+        let shared = SharedStore()
+        try await flow.run(shared)
+        return shared.string("postInner")
+    }
 }
 
 final class StringList: Sendable {
@@ -253,8 +323,8 @@ private final class ParallelFlaky: ParallelBatchNode, @unchecked Sendable {
         prepRes: (any Sendable)?,
         execRes: (any Sendable)?
     ) async throws -> String? {
-        let raw = execRes as? [any Sendable] ?? []
-        shared["results"] = raw.compactMap { $0 as? String }
+        let raw = execRes as? BatchResults
+        shared["results"] = raw?.compactMap { $0 as? String } ?? []
         return nil
     }
 }
@@ -389,6 +459,149 @@ private final class ReadSeedNode: Node, @unchecked Sendable {
 private final class AfterRunParamsNode: Node, @unchecked Sendable {
     override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
         params["mutated"] = "yes"
+        return nil
+    }
+}
+
+private final class NestedInnerNode: Node, @unchecked Sendable {
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        params["inner"] = "mutated"
+        let seed = params["seed"] as? String
+        let inner = params["inner"] as? String ?? ""
+        shared["innerSeen"] = [seed, inner].compactMap { $0 }.joined(separator: ",")
+        return nil
+    }
+}
+
+private final class NestedOuterNode: Node, @unchecked Sendable {
+    let inner: Node
+
+    init(inner: Node) throws {
+        self.inner = inner
+        try super.init()
+    }
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        _ = try await inner.run(shared)
+        shared["innerAfter"] = inner.params.snapshot().keys.sorted().joined(separator: ",")
+        return nil
+    }
+}
+
+private final class BranchKeyNode: Node, @unchecked Sendable {
+    override func post(
+        _ shared: SharedStore,
+        prepRes: (any Sendable)?,
+        execRes: (any Sendable)?
+    ) async throws -> String? {
+        params["key"] as? String
+    }
+}
+
+private final class CaptureKeyNode: Node, @unchecked Sendable {
+    let label: String
+
+    init(label: String) throws {
+        self.label = label
+        try super.init()
+    }
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        shared[label] = params["key"] as? String
+        return nil
+    }
+}
+
+private final class BranchSequentialBatchFlow: BatchFlow, @unchecked Sendable {
+    let left: Node
+    let right: Node
+
+    init(start: Node, left: Node, right: Node) throws {
+        self.left = left
+        self.right = right
+        try super.init(start: start)
+    }
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        BatchList([Params(["key": "left"]), Params(["key": "right"])])
+    }
+
+    override func post(
+        _ shared: SharedStore,
+        prepRes: (any Sendable)?,
+        execRes: (any Sendable)?
+    ) async throws -> String? {
+        shared["postLeft"] = left.params["key"] as? String
+        shared["postRight"] = right.params["key"] as? String
+        return nil
+    }
+}
+
+private final class BranchParallelBatchFlow: ParallelBatchFlow, @unchecked Sendable {
+    let left: Node
+    let right: Node
+
+    init(start: Node, left: Node, right: Node) throws {
+        self.left = left
+        self.right = right
+        try super.init(start: start)
+    }
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        BatchList([Params(["key": "left"]), Params(["key": "right"])])
+    }
+
+    override func post(
+        _ shared: SharedStore,
+        prepRes: (any Sendable)?,
+        execRes: (any Sendable)?
+    ) async throws -> String? {
+        shared["postLeft"] = left.params["key"] as? String
+        shared["postRight"] = right.params["key"] as? String
+        return nil
+    }
+}
+
+private final class NestedSequentialBatchFlow: BatchFlow, @unchecked Sendable {
+    let innerStart: Node
+
+    init(start: Node, innerStart: Node) throws {
+        self.innerStart = innerStart
+        try super.init(start: start)
+    }
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        BatchList([Params(["key": "a"]), Params(["key": "b"])])
+    }
+
+    override func post(
+        _ shared: SharedStore,
+        prepRes: (any Sendable)?,
+        execRes: (any Sendable)?
+    ) async throws -> String? {
+        shared["postInner"] = innerStart.params["key"] as? String
+        return nil
+    }
+}
+
+private final class NestedParallelBatchFlow: ParallelBatchFlow, @unchecked Sendable {
+    let innerStart: Node
+
+    init(start: Node, innerStart: Node) throws {
+        self.innerStart = innerStart
+        try super.init(start: start)
+    }
+
+    override func prep(_ shared: SharedStore) async throws -> (any Sendable)? {
+        BatchList([Params(["key": "a"]), Params(["key": "b"])])
+    }
+
+    override func post(
+        _ shared: SharedStore,
+        prepRes: (any Sendable)?,
+        execRes: (any Sendable)?
+    ) async throws -> String? {
+        shared["postInner"] = innerStart.params["key"] as? String
         return nil
     }
 }

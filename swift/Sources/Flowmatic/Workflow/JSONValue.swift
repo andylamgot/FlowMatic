@@ -92,6 +92,10 @@ public enum JSONValue: Sendable, Equatable, Codable {
     }
 }
 
+enum OptionalSendable: Sendable {
+    case none
+}
+
 public func jsonObjectToShared(_ object: [String: JSONValue]) -> SharedStore {
     var values: [String: any Sendable] = [:]
     for (key, value) in object {

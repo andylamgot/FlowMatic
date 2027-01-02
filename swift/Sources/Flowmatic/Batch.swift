@@ -1,35 +1,35 @@
 open class BatchNode: Node, @unchecked Sendable {
     override func execInternal(_ prepRes: (any Sendable)?) async throws -> (any Sendable)? {
         let items = asItemList(prepRes)
-        var results: [any Sendable] = []
+        var results: [(any Sendable)?] = []
         results.reserveCapacity(items.count)
         for item in items {
             let value = try await Runtime.withFreshRetry {
                 try await super.execInternal(item)
             }
-            results.append(value ?? OptionalSendable.none)
+            results.append(value)
         }
-        return results
+        return BatchResults(results)
     }
 }
 
 open class ParallelBatchNode: Node, @unchecked Sendable {
     override func execInternal(_ prepRes: (any Sendable)?) async throws -> (any Sendable)? {
         let items = asItemList(prepRes)
-        return try await withThrowingTaskGroup(of: (Int, any Sendable).self) { group in
+        return try await withThrowingTaskGroup(of: (Int, BatchSlot).self) { group in
             for (index, item) in items.enumerated() {
                 group.addTask {
                     let value = try await Runtime.withFreshRetry {
                         try await self.execInternalItem(item)
                     }
-                    return (index, value ?? OptionalSendable.none)
+                    return (index, BatchSlot(value))
                 }
             }
             var ordered = Array<(any Sendable)?>(repeating: nil, count: items.count)
-            for try await (index, value) in group {
-                ordered[index] = value
+            for try await (index, slot) in group {
+                ordered[index] = slot.value
             }
-            return ordered.map { $0 ?? OptionalSendable.none }
+            return BatchResults(ordered)
         }
     }
 
@@ -38,6 +38,10 @@ open class ParallelBatchNode: Node, @unchecked Sendable {
     }
 }
 
-enum OptionalSendable: Sendable {
-    case none
+private struct BatchSlot: Sendable {
+    let value: (any Sendable)?
+
+    init(_ value: (any Sendable)?) {
+        self.value = value
+    }
 }
