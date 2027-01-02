@@ -83,10 +83,14 @@ jobs:
           cmake --build c/build-asan
           ./c/build-asan/flowmatic_tests
       - name: ThreadSanitizer
+        if: matrix.os != 'macos-latest' || matrix.compiler != 'gcc'
         run: |
           cmake -S c -B c/build-tsan -DFLOWMATIC_WITH_THREADS=ON -DFLOWMATIC_SANITIZE=thread
           cmake --build c/build-tsan
           ./c/build-tsan/flowmatic_tests
+      - name: Skip ThreadSanitizer on macOS GCC
+        if: matrix.os == 'macos-latest' && matrix.compiler == 'gcc'
+        run: echo "Homebrew GCC on macOS does not ship the ThreadSanitizer runtime; TSan still runs on macOS clang and on Linux gcc and clang."
       - name: Branding check
         run: |
           if grep -RInE 'PocketFlow|pocketflow' c docs/c.md README.md; then
