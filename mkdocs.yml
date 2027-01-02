@@ -45,5 +45,6 @@ nav:
   - Core concepts: core-concepts.md
   - JSON workflow schema: json-workflow.md
   - Deploying on Cloudflare: cloudflare.md
+  - Smart contracts (Signum SmartC): smartc.md
   - API reference: api.md
   - Swift: swift.md

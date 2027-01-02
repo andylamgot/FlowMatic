@@ -2,7 +2,7 @@
 
 Flowmatic is a small Kotlin runtime for action-based workflows. A node reads a shared store, runs compute, writes results, and returns an action. A flow follows those actions until an edge ends the run.
 
-The same core compiles to the JVM for tests and services, and to JavaScript for Cloudflare Workers. A Swift package in `swift/` runs the same graphs on iOS, macOS, and Linux. See [Swift](swift.md).
+The same core compiles to the JVM for tests and services, and to JavaScript for Cloudflare Workers. A Swift package in `swift/` runs the same graphs on iOS, macOS, and Linux. See [Swift](swift.md). A separate SmartC runtime in `smartc/` runs a fixed-size graph as a Signum smart contract.
 
 - Source: [https://github.com/andylamgot/FlowMatic](https://github.com/andylamgot/FlowMatic)
 - Docs: [https://andylamgot.github.io/FlowMatic/](https://andylamgot.github.io/FlowMatic/)

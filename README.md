@@ -49,12 +49,26 @@ npx wrangler deploy --dry-run
 
 The Worker exposes `GET /health` and `POST /v1/run`. Set `OPENAI_API_KEY` with Wrangler secrets; do not commit keys. Details: [Deploying on Cloudflare](https://andylamgot.github.io/FlowMatic/cloudflare/).
 
+## Signum smart contracts
+
+`smartc/` holds a SmartC runtime that runs a Flowmatic graph as a Signum smart contract. Compile and simulate locally; this repository does not deploy to a network.
+
+```bash
+cd smartc
+npm ci
+npm run compile
+npm test
+```
+
+Details: [Smart contracts (Signum SmartC)](https://andylamgot.github.io/FlowMatic/smartc/).
+
 ## Documentation
 
 - [Home](https://andylamgot.github.io/FlowMatic/)
 - [Core concepts](https://andylamgot.github.io/FlowMatic/core-concepts/)
 - [JSON workflow schema](https://andylamgot.github.io/FlowMatic/json-workflow/)
 - [Deploying on Cloudflare](https://andylamgot.github.io/FlowMatic/cloudflare/)
+- [Smart contracts (Signum SmartC)](https://andylamgot.github.io/FlowMatic/smartc/)
 - [API reference](https://andylamgot.github.io/FlowMatic/api/)
 - [Swift](https://andylamgot.github.io/FlowMatic/swift/)
 
